@@ -1,0 +1,263 @@
+package com.autolyrics.web
+
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Size
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+data class Song(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumId: Long,
+    val durationMs: Long,
+    val uri: Uri,
+    val folder: String,
+    val path: String,
+)
+
+fun loadSongs(context: Context): List<Song> {
+    val songs = mutableListOf<Song>()
+    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    } else {
+        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    }
+    val projection = arrayOf(
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.TITLE,
+        MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM,
+        MediaStore.Audio.Media.ALBUM_ID,
+        MediaStore.Audio.Media.DURATION,
+        MediaStore.Audio.Media.RELATIVE_PATH,
+        MediaStore.Audio.Media.DATA,
+        MediaStore.Audio.Media.IS_MUSIC,
+    )
+    val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 5000"
+    context.contentResolver.query(
+        collection, projection, selection, null,
+        "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+        val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+        val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        val relPathCol = cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+        val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+        while (cursor.moveToNext()) {
+            val id = cursor.getLong(idCol)
+            val data = if (dataCol >= 0) cursor.getString(dataCol).orEmpty() else ""
+            val relPath = if (relPathCol >= 0) cursor.getString(relPathCol).orEmpty() else ""
+            val folder = when {
+                relPath.isNotBlank() -> relPath.trim('/')
+                data.contains('/') -> data.substringBeforeLast('/').substringAfterLast('/')
+                else -> "Almacenamiento interno"
+            }
+            songs += Song(
+                id = id,
+                title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Sin título",
+                artist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                    ?: "Artista desconocido",
+                album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() } ?: "Álbum desconocido",
+                albumId = cursor.getLong(albumIdCol),
+                durationMs = cursor.getLong(durationCol),
+                uri = ContentUris.withAppendedId(collection, id),
+                folder = folder,
+                path = data,
+            )
+        }
+    }
+    return songs
+}
+
+fun loadArtwork(context: Context, song: Song, sizePx: Int = 512): Bitmap? {
+    // 1) Miniatura de MediaStore (Android 10+)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        try {
+            return context.contentResolver.loadThumbnail(song.uri, Size(sizePx, sizePx), null)
+        } catch (_: Exception) {
+        }
+    }
+    // 2) Portada del álbum
+    try {
+        val albumUri = ContentUris.withAppendedId(
+            Uri.parse("content://media/external/audio/albumart"), song.albumId,
+        )
+        context.contentResolver.openInputStream(albumUri)?.use { input ->
+            BitmapFactory.decodeStream(input)?.let { return it }
+        }
+    } catch (_: Exception) {
+    }
+    // 3) Imagen incrustada en el archivo
+    try {
+        val retriever = android.media.MediaMetadataRetriever()
+        retriever.setDataSource(context, song.uri)
+        val bytes = retriever.embeddedPicture
+        retriever.release()
+        if (bytes != null) return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    } catch (_: Exception) {
+    }
+    return null
+}
+
+// ── Letras (LRCLIB) ──────────────────────────────────────────────────────────
+
+data class LyricLine(val timeMs: Long, val text: String)
+
+sealed interface LyricsResult {
+    data class Synced(val lines: List<LyricLine>) : LyricsResult
+    data class Plain(val text: String) : LyricsResult
+    data object NotFound : LyricsResult
+    data object Instrumental : LyricsResult
+}
+
+private fun httpGetJson(url: String): String? {
+    val conn = URL(url).openConnection() as HttpURLConnection
+    conn.connectTimeout = 10_000
+    conn.readTimeout = 10_000
+    conn.setRequestProperty("User-Agent", "AutoLyrics/2.0 (Android)")
+    return try {
+        if (conn.responseCode in 200..299) {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } else null
+    } catch (_: Exception) {
+        null
+    } finally {
+        conn.disconnect()
+    }
+}
+
+fun parseLrc(lrc: String): List<LyricLine> {
+    val regex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    val lines = mutableListOf<LyricLine>()
+    for (raw in lrc.lineSequence()) {
+        val matches = regex.findAll(raw).toList()
+        if (matches.isEmpty()) continue
+        val text = raw.replace(regex, "").trim()
+        for (m in matches) {
+            val min = m.groupValues[1].toLong()
+            val sec = m.groupValues[2].toLong()
+            val frac = m.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+            lines += LyricLine((min * 60 + sec) * 1000 + frac, text)
+        }
+    }
+    return lines.sortedBy { it.timeMs }
+}
+
+private fun lyricsFromJson(obj: JSONObject): LyricsResult? {
+    if (obj.optBoolean("instrumental", false)) return LyricsResult.Instrumental
+    val synced = obj.optString("syncedLyrics").takeIf { it.isNotBlank() }
+    if (synced != null) {
+        val lines = parseLrc(synced)
+        if (lines.isNotEmpty()) return LyricsResult.Synced(lines)
+    }
+    val plain = obj.optString("plainLyrics").takeIf { it.isNotBlank() }
+    if (plain != null) return LyricsResult.Plain(plain)
+    return null
+}
+
+suspend fun fetchLyrics(song: Song): LyricsResult = withContext(Dispatchers.IO) {
+    // Archivo .lrc junto a la canción, si existe
+    if (song.path.isNotBlank()) {
+        val lrcFile = File(song.path.substringBeforeLast('.') + ".lrc")
+        try {
+            if (lrcFile.canRead()) {
+                val lines = parseLrc(lrcFile.readText())
+                if (lines.isNotEmpty()) return@withContext LyricsResult.Synced(lines)
+            }
+        } catch (_: Exception) {
+        }
+    }
+    fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    val durationSec = (song.durationMs / 1000).toInt()
+    val getUrl = "https://lrclib.net/api/get?artist_name=${enc(song.artist)}" +
+        "&track_name=${enc(song.title)}&album_name=${enc(song.album)}&duration=$durationSec"
+    httpGetJson(getUrl)?.let { body ->
+        try {
+            lyricsFromJson(JSONObject(body))?.let { return@withContext it }
+        } catch (_: Exception) {
+        }
+    }
+    val searchUrl = "https://lrclib.net/api/search?track_name=${enc(song.title)}" +
+        "&artist_name=${enc(song.artist)}"
+    httpGetJson(searchUrl)?.let { body ->
+        try {
+            val arr = JSONArray(body)
+            var best: JSONObject? = null
+            var bestDiff = Int.MAX_VALUE
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val diff = kotlin.math.abs(item.optInt("duration", 0) - durationSec)
+                if (diff < bestDiff) {
+                    bestDiff = diff
+                    best = item
+                }
+            }
+            best?.let { lyricsFromJson(it) }?.let { return@withContext it }
+        } catch (_: Exception) {
+        }
+    }
+    LyricsResult.NotFound
+}
+
+// ── Preferencias ─────────────────────────────────────────────────────────────
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+data class Prefs(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val seedIndex: Int = 0,
+    val lyricsFontScale: Float = 1.0f,
+    val roundCover: Boolean = false,
+    val shortFolders: Boolean = true,
+)
+
+class PrefsStore(context: Context) {
+    private val sp = context.getSharedPreferences("autolyrics_prefs", Context.MODE_PRIVATE)
+
+    fun load(): Prefs = Prefs(
+        themeMode = runCatching {
+            ThemeMode.valueOf(sp.getString("themeMode", ThemeMode.SYSTEM.name)!!)
+        }.getOrDefault(ThemeMode.SYSTEM),
+        dynamicColor = sp.getBoolean("dynamicColor", true),
+        seedIndex = sp.getInt("seedIndex", 0),
+        lyricsFontScale = sp.getFloat("lyricsFontScale", 1.0f),
+        roundCover = sp.getBoolean("roundCover", false),
+        shortFolders = sp.getBoolean("shortFolders", true),
+    )
+
+    fun save(prefs: Prefs) {
+        sp.edit()
+            .putString("themeMode", prefs.themeMode.name)
+            .putBoolean("dynamicColor", prefs.dynamicColor)
+            .putInt("seedIndex", prefs.seedIndex)
+            .putFloat("lyricsFontScale", prefs.lyricsFontScale)
+            .putBoolean("roundCover", prefs.roundCover)
+            .putBoolean("shortFolders", prefs.shortFolders)
+            .apply()
+    }
+}
+
+fun formatDuration(ms: Long): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%d:%02d".format(min, sec)
+}

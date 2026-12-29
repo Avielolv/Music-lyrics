@@ -1,0 +1,647 @@
+package com.autolyrics.web
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val SeedColors = listOf(
+    Color(0xFF6750A4), // Morado
+    Color(0xFF00696D), // Verde azulado
+    Color(0xFF9C4146), // Rojo
+    Color(0xFF386A20), // Verde
+    Color(0xFF8F4C00), // Naranja
+    Color(0xFF0061A4), // Azul
+    Color(0xFF984061), // Rosa
+)
+private val SeedNames = listOf("Morado", "Verde azulado", "Rojo", "Verde", "Naranja", "Azul", "Rosa")
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { AutoLyricsApp() }
+    }
+}
+
+@Composable
+private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val dark = when (prefs.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val seed = SeedColors[prefs.seedIndex.coerceIn(0, SeedColors.lastIndex)]
+    val colorScheme = when {
+        prefs.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> darkColorScheme(primary = seed)
+        else -> lightColorScheme(primary = seed)
+    }
+    MaterialTheme(colorScheme = colorScheme, content = content)
+}
+
+private enum class Tab(val label: String) {
+    SONGS("Canciones"), FOLDERS("Carpetas"), ALBUMS("Álbumes"), ARTISTS("Artistas")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AutoLyricsApp() {
+    val context = LocalContext.current
+    val prefsStore = remember { PrefsStore(context) }
+    var prefs by remember { mutableStateOf(prefsStore.load()) }
+    fun updatePrefs(new: Prefs) {
+        prefs = new
+        prefsStore.save(new)
+    }
+
+    AutoLyricsTheme(prefs) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            AppContent(prefs, ::updatePrefs)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, audioPermission) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        hasPermission = result[audioPermission] == true ||
+            ContextCompat.checkSelfPermission(context, audioPermission) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) {
+            loading = true
+            songs = withContext(Dispatchers.IO) { loadSongs(context) }
+            loading = false
+        }
+    }
+
+    // ── Controlador de reproducción (Media3) ──
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    var controllerFuture by remember { mutableStateOf<ListenableFuture<MediaController>?>(null) }
+    DisposableEffect(Unit) {
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(context))
+        onDispose {
+            controllerFuture?.let { MediaController.releaseFuture(it) }
+        }
+    }
+
+    var currentSong by remember { mutableStateOf<Song?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var shuffle by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var showPlayer by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var queue by remember { mutableStateOf<List<Song>>(emptyList()) }
+
+    DisposableEffect(controller) {
+        val c = controller ?: return@DisposableEffect onDispose {}
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val id = mediaItem?.mediaId?.toLongOrNull()
+                currentSong = queue.firstOrNull { it.id == id } ?: currentSong
+                durationMs = c.duration.coerceAtLeast(0)
+            }
+
+            override fun onShuffleModeEnabledChanged(enabled: Boolean) {
+                shuffle = enabled
+            }
+
+            override fun onRepeatModeChanged(mode: Int) {
+                repeatMode = mode
+            }
+        }
+        c.addListener(listener)
+        onDispose { c.removeListener(listener) }
+    }
+
+    LaunchedEffect(controller, isPlaying, currentSong) {
+        while (true) {
+            controller?.let {
+                positionMs = it.currentPosition.coerceAtLeast(0)
+                if (it.duration > 0) durationMs = it.duration
+            }
+            delay(250)
+        }
+    }
+
+    fun playQueue(list: List<Song>, startIndex: Int) {
+        val c = controller ?: return
+        queue = list
+        val items = list.map { song ->
+            MediaItem.Builder()
+                .setMediaId(song.id.toString())
+                .setUri(song.uri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(song.title)
+                        .setArtist(song.artist)
+                        .setAlbumTitle(song.album)
+                        .build(),
+                )
+                .build()
+        }
+        c.setMediaItems(items, startIndex, 0)
+        c.prepare()
+        c.play()
+        currentSong = list.getOrNull(startIndex)
+        showPlayer = true
+    }
+
+    var tab by remember { mutableStateOf(Tab.SONGS) }
+    var query by remember { mutableStateOf("") }
+    var groupFilter by remember { mutableStateOf<Pair<Tab, String>?>(null) }
+
+    val filtered = remember(songs, query, groupFilter) {
+        var list = songs
+        groupFilter?.let { (kind, name) ->
+            list = list.filter { song ->
+                when (kind) {
+                    Tab.FOLDERS -> song.folder == name
+                    Tab.ALBUMS -> song.album == name
+                    Tab.ARTISTS -> song.artist == name
+                    Tab.SONGS -> true
+                }
+            }
+        }
+        if (query.isNotBlank()) {
+            val q = query.trim().lowercase()
+            list = list.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist.lowercase().contains(q) ||
+                    it.album.lowercase().contains(q)
+            }
+        }
+        list
+    }
+
+    if (showPlayer && currentSong != null) {
+        PlayerScreen(
+            song = currentSong!!,
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = if (durationMs > 0) durationMs else currentSong!!.durationMs,
+            shuffle = shuffle,
+            repeatMode = repeatMode,
+            prefs = prefs,
+            onBack = { showPlayer = false },
+            onPlayPause = {
+                controller?.let { if (it.isPlaying) it.pause() else it.play() }
+            },
+            onNext = { controller?.seekToNextMediaItem() },
+            onPrevious = { controller?.seekToPreviousMediaItem() },
+            onSeek = { controller?.seekTo(it) },
+            onToggleShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
+            onCycleRepeat = {
+                controller?.let {
+                    it.repeatMode = when (it.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                }
+            },
+        )
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(groupFilter?.second ?: "AutoLyrics") },
+                navigationIcon = {
+                    if (groupFilter != null) {
+                        IconButton(onClick = { groupFilter = null }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Personalización")
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Column {
+                if (currentSong != null) {
+                    MiniPlayer(
+                        song = currentSong!!,
+                        isPlaying = isPlaying,
+                        onClick = { showPlayer = true },
+                        onPlayPause = {
+                            controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                        },
+                        onNext = { controller?.seekToNextMediaItem() },
+                    )
+                }
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = tab == Tab.SONGS && groupFilter == null,
+                        onClick = { tab = Tab.SONGS; groupFilter = null },
+                        icon = { Icon(Icons.Filled.LibraryMusic, contentDescription = null) },
+                        label = { Text(Tab.SONGS.label) },
+                    )
+                    NavigationBarItem(
+                        selected = tab == Tab.FOLDERS,
+                        onClick = { tab = Tab.FOLDERS; groupFilter = null },
+                        icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                        label = { Text(Tab.FOLDERS.label) },
+                    )
+                    NavigationBarItem(
+                        selected = tab == Tab.ALBUMS,
+                        onClick = { tab = Tab.ALBUMS; groupFilter = null },
+                        icon = { Icon(Icons.Filled.Album, contentDescription = null) },
+                        label = { Text(Tab.ALBUMS.label) },
+                    )
+                    NavigationBarItem(
+                        selected = tab == Tab.ARTISTS,
+                        onClick = { tab = Tab.ARTISTS; groupFilter = null },
+                        icon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        label = { Text(Tab.ARTISTS.label) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (!hasPermission) {
+                PermissionRequest(onRequest = {
+                    val perms = mutableListOf(audioPermission)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        perms += Manifest.permission.POST_NOTIFICATIONS
+                    }
+                    permissionLauncher.launch(perms.toTypedArray())
+                })
+            } else if (loading) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    placeholder = { Text("Buscar canciones, artistas, álbumes…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                )
+                when {
+                    groupFilter != null || tab == Tab.SONGS -> {
+                        if (filtered.isEmpty()) {
+                            EmptyMessage("No se encontraron canciones en el almacenamiento interno.")
+                        } else {
+                            SongList(
+                                songs = filtered,
+                                currentSong = currentSong,
+                                onClick = { index -> playQueue(filtered, index) },
+                            )
+                        }
+                    }
+                    tab == Tab.FOLDERS -> GroupList(
+                        groups = songs.groupBy { it.folder }.toSortedMap(),
+                        icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                        shortNames = prefs.shortFolders,
+                        onClick = { name -> groupFilter = Tab.FOLDERS to name },
+                    )
+                    tab == Tab.ALBUMS -> GroupList(
+                        groups = songs.groupBy { it.album }.toSortedMap(),
+                        icon = { Icon(Icons.Filled.Album, contentDescription = null) },
+                        shortNames = false,
+                        onClick = { name -> groupFilter = Tab.ALBUMS to name },
+                    )
+                    tab == Tab.ARTISTS -> GroupList(
+                        groups = songs.groupBy { it.artist }.toSortedMap(),
+                        icon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        shortNames = false,
+                        onClick = { name -> groupFilter = Tab.ARTISTS to name },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showSettings) {
+        SettingsDialog(
+            prefs = prefs,
+            onDismiss = { showSettings = false },
+            onChange = updatePrefs,
+        )
+    }
+}
+
+@Composable
+private fun PermissionRequest(onRequest: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Filled.LibraryMusic,
+            contentDescription = null,
+            modifier = Modifier.size(72.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "AutoLyrics necesita permiso para leer tu música",
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Con el permiso de audio se buscan las canciones guardadas en el " +
+                "almacenamiento interno de tu teléfono. Nada sale de tu dispositivo, " +
+                "salvo la consulta de letras a LRCLIB.",
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRequest) { Text("Permitir acceso a mi música") }
+    }
+}
+
+@Composable
+private fun EmptyMessage(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun Artwork(song: Song, modifier: Modifier = Modifier, round: Boolean = false) {
+    val context = LocalContext.current
+    var bitmap by remember(song.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(song.id) {
+        bitmap = withContext(Dispatchers.IO) { loadArtwork(context, song, 256) }
+    }
+    val shape = if (round) CircleShape else RoundedCornerShape(8.dp)
+    Box(
+        modifier = modifier.clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Icon(
+                Icons.Filled.MusicNote,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongList(songs: List<Song>, currentSong: Song?, onClick: (Int) -> Unit) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        items(songs.withIndex().toList(), key = { it.value.id }) { (index, song) ->
+            ListItem(
+                headlineContent = {
+                    Text(
+                        song.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (song.id == currentSong?.id) FontWeight.Bold else null,
+                        color = if (song.id == currentSong?.id) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        "${song.artist} · ${song.album}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingContent = { Artwork(song, Modifier.size(52.dp)) },
+                trailingContent = { Text(formatDuration(song.durationMs)) },
+                modifier = Modifier.clickable { onClick(index) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupList(
+    groups: Map<String, List<Song>>,
+    icon: @Composable () -> Unit,
+    shortNames: Boolean,
+    onClick: (String) -> Unit,
+) {
+    if (groups.isEmpty()) {
+        EmptyMessage("No se encontraron canciones en el almacenamiento interno.")
+        return
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        items(groups.entries.toList(), key = { it.key }) { (name, list) ->
+            val displayName = if (shortNames) name.substringAfterLast('/') else name
+            ListItem(
+                headlineContent = {
+                    Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                supportingContent = {
+                    Text(
+                        if (shortNames && displayName != name) {
+                            "$name · ${list.size} canciones"
+                        } else {
+                            "${list.size} canciones"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingContent = { icon() },
+                modifier = Modifier.clickable { onClick(name) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(
+    song: Song,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(song, Modifier.size(48.dp))
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold)
+                Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onPlayPause) {
+                Icon(
+                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                )
+            }
+            IconButton(onClick = onNext) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "Siguiente")
+            }
+        }
+    }
+}

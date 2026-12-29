@@ -1,0 +1,19 @@
+#!/bin/sh
+# Bootstrap de Gradle: el jar binario del wrapper no se puede versionar desde
+# el conector de GitHub, así que este script descarga la distribución oficial
+# de Gradle 8.9 la primera vez y luego la reutiliza.
+set -e
+GRADLE_VERSION="8.9"
+GRADLE_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}/autolyrics-gradle-$GRADLE_VERSION"
+if [ ! -x "$GRADLE_HOME/gradle-$GRADLE_VERSION/bin/gradle" ]; then
+    mkdir -p "$GRADLE_HOME"
+    TMP_ZIP="$(mktemp -d)/gradle.zip"
+    echo "Descargando Gradle $GRADLE_VERSION..."
+    if command -v curl >/dev/null 2>&1; then
+        curl -sL -o "$TMP_ZIP" "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+    else
+        wget -q -O "$TMP_ZIP" "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+    fi
+    unzip -q -o "$TMP_ZIP" -d "$GRADLE_HOME"
+fi
+exec "$GRADLE_HOME/gradle-$GRADLE_VERSION/bin/gradle" "$@"
