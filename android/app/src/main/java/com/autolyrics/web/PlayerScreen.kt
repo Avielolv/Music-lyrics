@@ -318,6 +318,7 @@ fun SettingsDialog(
 ) {
     var showFolders by remember { mutableStateOf(false) }
     var showEqSettings by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Personalización") },
@@ -427,6 +428,9 @@ fun SettingsDialog(
                 TextButton(onClick = { showEqSettings = true }) {
                     Text("Ecualizador y mejoras de audio")
                 }
+                TextButton(onClick = { showLicenses = true }) {
+                    Text("Motor FFmpeg y licencias")
+                }
             }
         },
         confirmButton = {
@@ -440,6 +444,9 @@ fun SettingsDialog(
             onDismiss = { showFolders = false },
             onChange = onChange,
         )
+    }
+    if (showLicenses) {
+        FfmpegLicensesDialog(onDismiss = { showLicenses = false })
     }
     if (showEqSettings) {
         EqualizerDialog(
@@ -677,5 +684,38 @@ fun EqualizerDialog(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+fun FfmpegLicensesDialog(onDismiss: () -> Unit) {
+    val versions = remember { FfmpegNative.versions() }
+    val decoders = remember { FfmpegNative.supportedDecoders() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Motor FFmpeg y licencias") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(versions, style = MaterialTheme.typography.bodyMedium)
+                if (decoders.isNotEmpty()) {
+                    Text(
+                        "Decodificadores de audio disponibles: " +
+                            decoders.joinToString(", "),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Text(
+                    FfmpegNative.LICENSE_NOTICE.trim(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cerrar") }
+        },
     )
 }

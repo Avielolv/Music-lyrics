@@ -11,3 +11,8 @@ android/local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# FFmpeg LGPL descargado por Gradle (fetchFfmpeg), no va en el repo
+android/app/src/main/jniLibs/
+android/app/src/main/cpp/ffmpeg/
+android/app/src/main/assets/FFMPEG-LICENSE.txt

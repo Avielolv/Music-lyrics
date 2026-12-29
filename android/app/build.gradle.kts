@@ -8,9 +8,22 @@ android {
     namespace = "com.autolyrics.web"
     compileSdk = 35
 
+    ndkVersion = "27.0.12077973"
+
     defaultConfig {
         applicationId = "com.autolyrics.web"
-        minSdk = 26
+        minSdk = 29
+        ndk {
+            // FFmpeg LGPL integrado solo existe para arm64-v8a (API 29+)
+            abiFilters += "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++17"
+                // libavcodec.so enlaza libc++_shared.so del NDK
+                arguments += "-DANDROID_STL=c++_shared"
+            }
+        }
         targetSdk = 35
         versionCode = 2
         versionName = "2.0"
@@ -30,6 +43,12 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     packaging {
         resources {
@@ -55,3 +74,50 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+// FFmpeg LGPL: descarga el release público de ffmpeg-android-build y deja
+// headers en src/main/cpp/ffmpeg/include y las .so en src/main/jniLibs.
+// Solo avcodec/avutil/swresample: avformat/avfilter dependen de libzmq.so,
+// que el paquete no incluye.
+val ffmpegZipUrl =
+    "https://github.com/Avielolv/ffmpeg-android-build/releases/download/" +
+        "ffmpeg-lgpl-n9.1-arm64-v8a/ffmpeg-lgpl-n9.1-arm64-v8a.zip"
+
+val fetchFfmpeg by tasks.registering {
+    val marker = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libavcodec.so")
+    outputs.file(marker)
+    doLast {
+        if (marker.asFile.exists()) return@doLast
+        val zipFile = layout.buildDirectory.file("ffmpeg-lgpl.zip").get().asFile
+        zipFile.parentFile.mkdirs()
+        java.net.URI(ffmpegZipUrl).toURL().openStream().use { input ->
+            zipFile.outputStream().use { input.copyTo(it) }
+        }
+        val wantedLibs = setOf("libavcodec.so", "libavutil.so", "libswresample.so")
+        java.util.zip.ZipInputStream(zipFile.inputStream()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                val target = when {
+                    name.startsWith("lib/") && name.substringAfter("lib/") in wantedLibs ->
+                        layout.projectDirectory.file(
+                            "src/main/jniLibs/arm64-v8a/" + name.substringAfter("lib/")
+                        ).asFile
+                    name.startsWith("include/") ->
+                        layout.projectDirectory.file("src/main/cpp/ffmpeg/$name").asFile
+                    name == "LICENSE-LGPL.txt" ->
+                        layout.projectDirectory.file("src/main/assets/FFMPEG-LICENSE.txt").asFile
+                    else -> null
+                }
+                if (target != null && !entry.isDirectory) {
+                    target.parentFile.mkdirs()
+                    target.outputStream().use { zip.copyTo(it) }
+                }
+                entry = zip.nextEntry
+            }
+        }
+        check(marker.asFile.exists()) { "fetchFfmpeg: no llegó libavcodec.so" }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(fetchFfmpeg) }

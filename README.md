@@ -26,14 +26,27 @@ y Material 3 (Material You). Sin web ni Capacitor: el proyecto es solo la APK.
   del fondo de pantalla o colores semilla, tamaño de letra de las letras,
   portada redonda y nombres cortos de carpeta.
 
-## Sobre FFmpeg
+## FFmpeg LGPL integrado
 
-La mejora de audio en tiempo real se hace con los efectos nativos de Android,
-no con FFmpeg: un binario suelto de FFmpeg no puede procesar la salida en
-vivo de ExoPlayer, y la compilación full nonfree del proyecto
-`ffmpeg-android-build` es para uso personal, no redistribuible dentro de la
-APK. FFmpeg quedaría para tareas offline (análisis/normalización de archivos),
-que no forman parte de esta versión.
+La app incluye FFmpeg n9.1 en su variante **LGPL distribuible**
+(libavcodec, libavutil y libswresample, arm64-v8a), compilada en
+`Avielolv/ffmpeg-android-build` (release `ffmpeg-lgpl-n9.1-arm64-v8a`,
+sin x264/x265/fdk-aac ni componentes GPL/nonfree). Gradle descarga ese
+paquete al compilar (tarea `fetchFfmpeg`); las `.so` no viven en el repo.
+En Personalización → "Motor FFmpeg y licencias" se ven la versión cargada
+y los decodificadores de audio disponibles, con el aviso de licencia.
+
+Hoy FFmpeg verifica carga y capacidades; la reproducción sigue con
+ExoPlayer y la mejora de audio en vivo con los efectos nativos de Android.
+El siguiente paso para decodificar con FFmpeg es conectar el renderer de
+Media3 (`media3-ffmpeg-decoder`) o transcodificación offline, lo que
+además requiere un `libavformat` sin la dependencia de `libzmq.so` que
+trae el paquete actual.
+
+**Licencia**: FFmpeg está bajo LGPLv3 o posterior en esta compilación.
+Fuente: https://github.com/FFmpeg/FFmpeg (tag n9.1); scripts:
+https://github.com/Avielolv/ffmpeg-android-build. La compilación full
+nonfree de ese proyecto es para uso personal y no se distribuye en la APK.
 
 ## Compilar
 
