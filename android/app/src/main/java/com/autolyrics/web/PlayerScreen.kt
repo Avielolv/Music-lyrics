@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.autolyrics.web
 
 import androidx.compose.foundation.clickable
