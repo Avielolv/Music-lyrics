@@ -1,3 +1,6 @@
+import java.net.URI
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -90,11 +93,11 @@ val fetchFfmpeg by tasks.registering {
         if (marker.asFile.exists()) return@doLast
         val zipFile = layout.buildDirectory.file("ffmpeg-lgpl.zip").get().asFile
         zipFile.parentFile.mkdirs()
-        java.net.URI(ffmpegZipUrl).toURL().openStream().use { input ->
+        URI(ffmpegZipUrl).toURL().openStream().use { input ->
             zipFile.outputStream().use { input.copyTo(it) }
         }
         val wantedLibs = setOf("libavcodec.so", "libavutil.so", "libswresample.so")
-        java.util.zip.ZipInputStream(zipFile.inputStream()).use { zip ->
+        ZipInputStream(zipFile.inputStream()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 val name = entry.name
