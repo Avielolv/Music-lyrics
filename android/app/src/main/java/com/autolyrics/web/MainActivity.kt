@@ -142,7 +142,33 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         dark -> darkColorScheme(primary = seed)
         else -> lightColorScheme(primary = seed)
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    val fontFamily = when (prefs.fontStyle) {
+        1 -> androidx.compose.ui.text.font.FontFamily.Serif
+        2 -> androidx.compose.ui.text.font.FontFamily.Monospace
+        3 -> androidx.compose.ui.text.font.FontFamily.Cursive
+        else -> androidx.compose.ui.text.font.FontFamily.Default
+    }
+    val baseTypography = androidx.compose.material3.Typography()
+    val typography = baseTypography.copy(
+        displayLarge = baseTypography.displayLarge.copy(fontFamily = fontFamily),
+        headlineSmall = baseTypography.headlineSmall.copy(fontFamily = fontFamily),
+        titleLarge = baseTypography.titleLarge.copy(fontFamily = fontFamily),
+        titleSmall = baseTypography.titleSmall.copy(fontFamily = fontFamily),
+        bodyLarge = baseTypography.bodyLarge.copy(fontFamily = fontFamily),
+        bodyMedium = baseTypography.bodyMedium.copy(fontFamily = fontFamily),
+        bodySmall = baseTypography.bodySmall.copy(fontFamily = fontFamily),
+        labelMedium = baseTypography.labelMedium.copy(fontFamily = fontFamily),
+    )
+    val corner = when (prefs.cornerStyle) { 0 -> 0.dp; 2 -> 28.dp; else -> 12.dp }
+    val buttonCorner = when (prefs.buttonShape) { 1 -> 50.dp; 2 -> 4.dp; else -> 20.dp }
+    val shapes = androidx.compose.material3.Shapes(
+        extraSmall = RoundedCornerShape(buttonCorner),
+        small = RoundedCornerShape(buttonCorner),
+        medium = RoundedCornerShape(corner),
+        large = RoundedCornerShape(corner),
+        extraLarge = RoundedCornerShape(corner),
+    )
+    MaterialTheme(colorScheme = colorScheme, typography = typography, shapes = shapes, content = content)
 }
 
 private enum class Tab(val label: String) {
