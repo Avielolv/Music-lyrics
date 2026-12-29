@@ -115,19 +115,45 @@ private fun bluetoothCodec(context: Context): String {
                     try {
                         val a2dp = proxy as BluetoothA2dp
                         val device = a2dp.connectedDevices.firstOrNull()
-                        val status = device?.let { a2dp.getCodecStatus(it) }
-                        val config = status?.codecConfig
+                        // getCodecStatus es API oculta (@hide): no existe en el
+                        // SDK público y rompe compileDebugKotlin (corrida #19).
+                        // Se intenta por reflexión y, si Android no lo expone a
+                        // la app, queda "No disponible", sin inventar el códec.
+                        val status = device?.let { dev ->
+                            try {
+                                a2dp.javaClass
+                                    .getMethod("getCodecStatus", android.bluetooth.BluetoothDevice::class.java)
+                                    .invoke(a2dp, dev)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        val config = status?.let { st ->
+                            try {
+                                st.javaClass.getMethod("getCodecConfig").invoke(st)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
                         if (config != null) {
-                            val name = when (config.codecType) {
+                            fun intProp(method: String): Int = try {
+                                (config.javaClass.getMethod(method).invoke(config) as? Int) ?: -1
+                            } catch (_: Exception) {
+                                -1
+                            }
+                            val codecType = intProp("getCodecType")
+                            val sampleRate = intProp("getSampleRate")
+                            val bitsPerSample = intProp("getBitsPerSample")
+                            val name = when (codecType) {
                                 BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC -> "SBC"
                                 BluetoothCodecConfig.SOURCE_CODEC_TYPE_AAC -> "AAC"
                                 BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX -> "aptX"
                                 BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_HD -> "aptX HD"
                                 BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC -> "LDAC"
                                 BluetoothCodecConfig.SOURCE_CODEC_TYPE_LC3 -> "LC3"
-                                else -> "códec ${config.codecType}"
+                                else -> "códec $codecType"
                             }
-                            val rate = when (config.sampleRate) {
+                            val rate = when (sampleRate) {
                                 BluetoothCodecConfig.SAMPLE_RATE_44100 -> "44.1 kHz"
                                 BluetoothCodecConfig.SAMPLE_RATE_48000 -> "48 kHz"
                                 BluetoothCodecConfig.SAMPLE_RATE_88200 -> "88.2 kHz"
@@ -136,7 +162,7 @@ private fun bluetoothCodec(context: Context): String {
                                 BluetoothCodecConfig.SAMPLE_RATE_192000 -> "192 kHz"
                                 else -> "tasa no expuesta"
                             }
-                            val bits = when (config.bitsPerSample) {
+                            val bits = when (bitsPerSample) {
                                 BluetoothCodecConfig.BITS_PER_SAMPLE_16 -> "16 bits"
                                 BluetoothCodecConfig.BITS_PER_SAMPLE_24 -> "24 bits"
                                 BluetoothCodecConfig.BITS_PER_SAMPLE_32 -> "32 bits"
