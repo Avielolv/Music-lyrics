@@ -431,6 +431,37 @@ fun SettingsDialog(
                     )
                 }
 
+                Text("Forma de botones", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Píldora", "Redondos", "Cuadrados").forEachIndexed { i, name ->
+                        FilterChip(
+                            selected = prefs.buttonShape == i,
+                            onClick = { onChange(prefs.copy(buttonShape = i)) },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Text("Tipografía", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Sistema", "Serif", "Mono", "Cursiva").forEachIndexed { i, name ->
+                        FilterChip(
+                            selected = prefs.fontStyle == i,
+                            onClick = { onChange(prefs.copy(fontStyle = i)) },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Text("Esquinas de la interfaz", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Rectas", "Suaves", "Muy redondas").forEachIndexed { i, name ->
+                        FilterChip(
+                            selected = prefs.cornerStyle == i,
+                            onClick = { onChange(prefs.copy(cornerStyle = i)) },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+
                 TextButton(onClick = { showFolders = true }) {
                     Text("Carpetas de música: elegir cuáles usar y cuáles apartar")
                 }
@@ -601,6 +632,84 @@ fun EqualizerDialog(
                         onCheckedChange = { update(prefs.copy(eqEnabled = it)) },
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !prefs.eqParametric,
+                        onClick = { update(prefs.copy(eqParametric = false)) },
+                        label = { Text("Gráfico") },
+                    )
+                    FilterChip(
+                        selected = prefs.eqParametric,
+                        onClick = {
+                            val points = parseParametric(prefs.parametricBands)
+                            update(
+                                prefs.copy(
+                                    eqParametric = true,
+                                    eqEnabled = true,
+                                    eqPreset = "Paramétrico",
+                                    eqBandsMb = parametricToBands(points, bands),
+                                ),
+                            )
+                        },
+                        label = { Text("Paramétrico") },
+                    )
+                }
+                if (prefs.eqParametric) {
+                    Text(
+                        "Curva paramétrica: frecuencia, ganancia y Q por punto. " +
+                            "Android no deja mover las bandas del sistema, así que " +
+                            "la curva se traduce a las bandas reales del dispositivo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val points = parseParametric(prefs.parametricBands)
+                    points.forEachIndexed { index, point ->
+                        fun changePoint(newPoint: Triple<Int, Int, Int>) {
+                            val newPoints = points.toMutableList()
+                            newPoints[index] = newPoint
+                            update(
+                                prefs.copy(
+                                    eqEnabled = true,
+                                    eqPreset = "Paramétrico",
+                                    parametricBands = formatParametric(newPoints),
+                                    eqBandsMb = parametricToBands(newPoints, bands),
+                                ),
+                            )
+                        }
+                        Text(
+                            "Punto ${index + 1}: ${point.first} Hz · " +
+                                "${if (point.second > 0) "+" else ""}${point.second / 100} dB · " +
+                                "Q ${point.third / 10.0}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text("Frecuencia", style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = kotlin.math.log10(point.first.toFloat()),
+                            onValueChange = { v ->
+                                val freq = Math.pow(10.0, v.toDouble()).toInt()
+                                    .coerceIn(20, 20000)
+                                changePoint(Triple(freq, point.second, point.third))
+                            },
+                            valueRange = kotlin.math.log10(20f)..kotlin.math.log10(20000f),
+                        )
+                        Text("Ganancia", style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = point.second.toFloat(),
+                            onValueChange = { v ->
+                                changePoint(Triple(point.first, v.toInt(), point.third))
+                            },
+                            valueRange = -1500f..1500f,
+                        )
+                        Text("Q (ancho)", style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = point.third.toFloat(),
+                            onValueChange = { v ->
+                                changePoint(Triple(point.first, point.second, v.toInt()))
+                            },
+                            valueRange = 3f..80f,
+                        )
+                    }
+                }
                 Text("Presets", style = MaterialTheme.typography.titleSmall)
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -621,7 +730,7 @@ fun EqualizerDialog(
                         )
                     }
                 }
-                bands.forEach { band ->
+                if (!prefs.eqParametric) bands.forEach { band ->
                     val level = prefs.eqBandsMb.getOrElse(band.index) { 0 }
                     val label = if (band.centerFreqHz >= 1000) {
                         "${band.centerFreqHz / 1000} kHz"
@@ -727,4 +836,40 @@ fun FfmpegLicensesDialog(onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { Text("Cerrar") }
         },
     )
+}
+
+
+/** Puntos paramétricos: Triple(frecuencia Hz, ganancia milibeles, Q*10). */
+fun parseParametric(raw: String): List<Triple<Int, Int, Int>> {
+    val parsed = raw.split(";").mapNotNull { part ->
+        val nums = part.split(",").mapNotNull { it.trim().toIntOrNull() }
+        if (nums.size == 3) Triple(nums[0], nums[1], nums[2]) else null
+    }
+    return parsed.ifEmpty {
+        listOf(60, 230, 910, 3600, 14000).map { Triple(it, 0, 10) }
+    }
+}
+
+fun formatParametric(points: List<Triple<Int, Int, Int>>): String =
+    points.joinToString(";") { "${it.first},${it.second},${it.third}" }
+
+/**
+ * Traduce la curva paramétrica a las bandas fijas del ecualizador del
+ * sistema: cada punto aporta una campana gaussiana en escala logarítmica
+ * de frecuencia, con ancho según Q. No es DSP propio; el procesamiento
+ * sigue siendo el ecualizador de Android.
+ */
+fun parametricToBands(
+    points: List<Triple<Int, Int, Int>>,
+    bands: List<AudioFx.BandInfo>,
+): List<Int> = bands.map { band ->
+    var total = 0.0
+    val bandLog = kotlin.math.log10(band.centerFreqHz.coerceAtLeast(20).toDouble())
+    for ((freq, gainMb, q10) in points) {
+        val q = (q10 / 10.0).coerceIn(0.3, 8.0)
+        val sigma = 0.5 / q
+        val dist = bandLog - kotlin.math.log10(freq.coerceAtLeast(20).toDouble())
+        total += gainMb * kotlin.math.exp(-(dist * dist) / (2 * sigma * sigma))
+    }
+    total.toInt().coerceIn(band.minMb, band.maxMb)
 }
