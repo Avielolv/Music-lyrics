@@ -242,6 +242,15 @@ data class Prefs(
     val bassBoost: Int = 0,
     val virtualizer: Int = 0,
     val loudnessMb: Int = 0,
+    // Ecualizador: gráfico (bandas del dispositivo) o paramétrico
+    // (curva frecuencia/ganancia/Q traducida a esas bandas).
+    val eqParametric: Boolean = false,
+    // Puntos paramétricos "freqHz,gainMb,q*10" separados por ";"
+    val parametricBands: String = "60,0,10;230,0,10;910,0,10;3600,0,10;14000,0,10",
+    // Estilos: botones, tipografía y esquinas
+    val buttonShape: Int = 0, // 0 píldora, 1 redondos, 2 cuadrados
+    val fontStyle: Int = 0, // 0 sistema, 1 serif, 2 monoespaciada, 3 cursiva
+    val cornerStyle: Int = 1, // 0 rectas, 1 suaves, 2 muy redondas
 )
 
 fun Prefs.isFolderUsed(folder: String): Boolean =
@@ -269,6 +278,12 @@ class PrefsStore(context: Context) {
         bassBoost = sp.getInt("bassBoost", 0),
         virtualizer = sp.getInt("virtualizer", 0),
         loudnessMb = sp.getInt("loudnessMb", 0),
+        eqParametric = sp.getBoolean("eqParametric", false),
+        parametricBands = sp.getString("parametricBands", null)
+            ?: "60,0,10;230,0,10;910,0,10;3600,0,10;14000,0,10",
+        buttonShape = sp.getInt("buttonShape", 0),
+        fontStyle = sp.getInt("fontStyle", 0),
+        cornerStyle = sp.getInt("cornerStyle", 1),
     )
 
     fun save(prefs: Prefs) {
@@ -288,6 +303,11 @@ class PrefsStore(context: Context) {
             .putInt("bassBoost", prefs.bassBoost)
             .putInt("virtualizer", prefs.virtualizer)
             .putInt("loudnessMb", prefs.loudnessMb)
+            .putBoolean("eqParametric", prefs.eqParametric)
+            .putString("parametricBands", prefs.parametricBands)
+            .putInt("buttonShape", prefs.buttonShape)
+            .putInt("fontStyle", prefs.fontStyle)
+            .putInt("cornerStyle", prefs.cornerStyle)
             .apply()
     }
 }
