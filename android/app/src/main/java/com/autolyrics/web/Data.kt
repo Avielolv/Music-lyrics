@@ -36,17 +36,20 @@ fun loadSongs(context: Context): List<Song> {
     } else {
         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     }
-    val projection = arrayOf(
+    val projection = mutableListOf(
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.TITLE,
         MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.ALBUM,
         MediaStore.Audio.Media.ALBUM_ID,
         MediaStore.Audio.Media.DURATION,
-        MediaStore.Audio.Media.RELATIVE_PATH,
         MediaStore.Audio.Media.DATA,
         MediaStore.Audio.Media.IS_MUSIC,
-    )
+    ).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            add(MediaStore.Audio.Media.RELATIVE_PATH)
+        }
+    }.toTypedArray()
     val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 5000"
     context.contentResolver.query(
         collection, projection, selection, null,
