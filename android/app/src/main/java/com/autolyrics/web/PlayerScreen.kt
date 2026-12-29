@@ -345,7 +345,9 @@ fun SettingsDialog(
 
                 if (!prefs.dynamicColor) {
                     Text("Color de la app", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         listOf("Morado", "Verde azulado", "Rojo", "Verde", "Naranja", "Azul", "Rosa")
                             .forEachIndexed { index, name ->
                                 FilterChip(
