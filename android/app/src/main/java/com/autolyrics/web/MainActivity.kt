@@ -290,8 +290,11 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     var query by remember { mutableStateOf("") }
     var groupFilter by remember { mutableStateOf<Pair<Tab, String>?>(null) }
 
-    val filtered = remember(songs, query, groupFilter) {
-        var list = songs
+    val visibleSongs = remember(songs, prefs.onlySelectedFolders, prefs.excludedFolders, prefs.includedFolders) {
+        songs.filter { prefs.isFolderUsed(it.folder) }
+    }
+    val filtered = remember(visibleSongs, query, groupFilter) {
+        var list = visibleSongs
         groupFilter?.let { (kind, name) ->
             list = list.filter { song ->
                 when (kind) {
@@ -322,6 +325,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             shuffle = shuffle,
             repeatMode = repeatMode,
             prefs = prefs,
+            onPrefsChange = updatePrefs,
             onBack = { showPlayer = false },
             onPlayPause = {
                 controller?.let { if (it.isPlaying) it.pause() else it.play() }
@@ -439,19 +443,19 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                         }
                     }
                     tab == Tab.FOLDERS -> GroupList(
-                        groups = songs.groupBy { it.folder }.toSortedMap(),
+                        groups = visibleSongs.groupBy { it.folder }.toSortedMap(),
                         icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
                         shortNames = prefs.shortFolders,
                         onClick = { name -> groupFilter = Tab.FOLDERS to name },
                     )
                     tab == Tab.ALBUMS -> GroupList(
-                        groups = songs.groupBy { it.album }.toSortedMap(),
+                        groups = visibleSongs.groupBy { it.album }.toSortedMap(),
                         icon = { Icon(Icons.Filled.Album, contentDescription = null) },
                         shortNames = false,
                         onClick = { name -> groupFilter = Tab.ALBUMS to name },
                     )
                     tab == Tab.ARTISTS -> GroupList(
-                        groups = songs.groupBy { it.artist }.toSortedMap(),
+                        groups = visibleSongs.groupBy { it.artist }.toSortedMap(),
                         icon = { Icon(Icons.Filled.Person, contentDescription = null) },
                         shortNames = false,
                         onClick = { name -> groupFilter = Tab.ARTISTS to name },
@@ -464,6 +468,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     if (showSettings) {
         SettingsDialog(
             prefs = prefs,
+            allSongs = songs,
             onDismiss = { showSettings = false },
             onChange = updatePrefs,
         )

@@ -1,49 +1,46 @@
-# AutoLyrics Web 1.2
+# AutoLyrics (Android nativo)
 
-Reproductor musical web **100% local**, multiformato (reproducción nativa + **FFmpeg.wasm** bajo demanda), con búsqueda automática de letras en **LRCLIB** y modo **Karaoke sincronizado**.
-
-> Consulta el diseño completo en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Reproductor de música **100% nativo para Android** en Kotlin con Jetpack Compose
+y Material 3 (Material You). Sin web ni Capacitor: el proyecto es solo la APK.
 
 ## Funcionalidades
 
-- **Reproductor local**: selector de archivos (con soporte opcional para File System Access API), arrastrar y soltar, reproducción, pausa, avance/retroceso, progreso interactivo, volumen, silencio y listas de reproducción.
-- **Multiformato y memoria eficiente**:
-  - Reproducción nativa vía `URL.createObjectURL(file)` sobre `HTMLAudioElement` (sin volcar el archivo completo en RAM).
-  - Extracción incremental de metadatos ID3/Vorbis/MP4 y portadas con `music-metadata`.
-  - Transcodificación bajo demanda con **FFmpeg.wasm v0.13** (`WORKERFS` + fallback por bloques de 2 MB, multihilo con fallback single-thread, progreso y cancelación con `AbortSignal`).
-- **Persistencia local**: metadatos, portadas acotadas, listas, caché de letras y offsets manuales guardados en **IndexedDB** sin duplicar archivos de audio.
-- **Letras automáticas (LRCLIB)**: consulta `/api/get` con fallback a `/api/search`, prioriza letras sincronizadas (`.lrc`) por proximidad de duración, respalda con texto plano, cancela peticiones al cambiar de pista y permite búsqueda manual editable.
-- **Modo Karaoke**:
-  - Resaltado en tiempo real mediante búsqueda binaria `O(log n)`.
-  - Auto-scroll inteligente con pausa automática al desplazarse manualmente y botón **Volver a sincronía**.
-  - Salto de reproducción al tocar cualquier línea y ajuste manual de sincronización (`-500`, `-100`, `+100`, `+500` ms y reset) persistido por canción.
-- **Integración con el dispositivo**: **Media Session API** (controles en pantalla bloqueada móvil / SO) y atajos de teclado.
+- **Biblioteca local**: permiso de audio (`READ_MEDIA_AUDIO`) y escaneo con
+  MediaStore del almacenamiento interno. Pestañas Canciones / Carpetas /
+  Álbumes / Artistas, buscador y portadas.
+- **Carpetas a tu elección**: en Personalización → "Carpetas de música" puedes
+  apartar carpetas concretas o activar "Solo carpetas elegidas" para usar
+  únicamente las marcadas. La selección se guarda y las listas la respetan.
+- **Reproductor**: play/pausa, siguiente/anterior, seek, aleatorio, repetir,
+  cola, mini-reproductor y reproducción en segundo plano con notificación
+  (Media3/ExoPlayer + MediaSessionService).
+- **Letras LRCLIB**: búsqueda automática en `lrclib.net` (`.lrc` local junto a
+  la canción si existe). Botón "Ver letras" en la pantalla de reproducción:
+  las letras ocupan el lugar de la portada, con línea actual resaltada,
+  auto-scroll y toque en una línea para saltar a ese punto.
+- **Mejoras de audio estilo Poweramp**: ecualizador multibanda con presets
+  (Rock, Pop, Jazz, Clásica, Graves, Voces, Electrónica, Acústico), bass
+  boost, virtualizer/espacial y preamp (loudness), usando los efectos del
+  sistema Android (`android.media.audiofx`) sobre la sesión de ExoPlayer.
+- **Personalización Material You**: tema sistema/claro/oscuro, color dinámico
+  del fondo de pantalla o colores semilla, tamaño de letra de las letras,
+  portada redonda y nombres cortos de carpeta.
 
-## Atajos de teclado
+## Sobre FFmpeg
 
-| Tecla | Acción |
-| --- | --- |
-| `Espacio` | Reproducir / pausar |
-| `←` / `→` | Retroceder / adelantar 5 s |
-| `Shift + ←` / `Shift + →` | Canción anterior / siguiente |
-| `↑` / `↓` | Subir / bajar volumen 5% |
-| `M` | Silenciar / activar sonido |
-| `K` | Alternar vista Karaoke |
-| `[` / `]` | Ajustar sincronización de letra ±100 ms |
+La mejora de audio en tiempo real se hace con los efectos nativos de Android,
+no con FFmpeg: un binario suelto de FFmpeg no puede procesar la salida en
+vivo de ExoPlayer, y la compilación full nonfree del proyecto
+`ffmpeg-android-build` es para uso personal, no redistribuible dentro de la
+APK. FFmpeg quedaría para tareas offline (análisis/normalización de archivos),
+que no forman parte de esta versión.
 
-## Scripts disponibles
+## Compilar
+
+El workflow `.github/workflows/android-apk.yml` compila el APK debug en cada
+push que toque `android/**` y lo sube como artefacto. Localmente:
 
 ```bash
-npm install        # Instalar dependencias
-npm run dev        # Servidor de desarrollo (COOP/COEP habilitado para FFmpeg.wasm MT)
-npm run typecheck  # Verificación estricta de TypeScript
-npm run lint       # Análisis estático con Oxlint
-npm test           # Suite de pruebas con Vitest + Testing Library
-npm run build      # Compilación de producción
+cd android
+./gradlew assembleDebug
 ```
-
-## Restricciones respetadas
-
-- Sin catálogos musicales en Cloudflare R2.
-- Sin servicios de streaming de terceros ni extracción de audio de YouTube.
-- Toda la música proviene exclusivamente de archivos seleccionados por el usuario.

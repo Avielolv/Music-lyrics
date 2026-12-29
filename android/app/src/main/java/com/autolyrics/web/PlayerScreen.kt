@@ -67,6 +67,7 @@ fun PlayerScreen(
     shuffle: Boolean,
     repeatMode: Int,
     prefs: Prefs,
+    onPrefsChange: (Prefs) -> Unit,
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -76,6 +77,7 @@ fun PlayerScreen(
     onCycleRepeat: () -> Unit,
 ) {
     var showLyrics by remember { mutableStateOf(false) }
+    var showEq by remember { mutableStateOf(false) }
     var lyrics by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
     var loadingLyrics by remember(song.id) { mutableStateOf(false) }
 
@@ -212,6 +214,12 @@ fun PlayerScreen(
                 }
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = showEq,
+                onClick = { showEq = true },
+                label = { Text("Ecualizador") },
+            )
             FilterChip(
                 selected = showLyrics,
                 onClick = { showLyrics = !showLyrics },
@@ -220,8 +228,16 @@ fun PlayerScreen(
                     Icon(Icons.Filled.Lyrics, contentDescription = null, modifier = Modifier.size(18.dp))
                 },
             )
+            }
             Spacer(Modifier.height(12.dp))
         }
+    }
+    if (showEq) {
+        EqualizerDialog(
+            prefs = prefs,
+            onDismiss = { showEq = false },
+            onChange = onPrefsChange,
+        )
     }
 }
 
@@ -296,9 +312,12 @@ private fun LyricsView(
 @Composable
 fun SettingsDialog(
     prefs: Prefs,
+    allSongs: List<Song> = emptyList(),
     onDismiss: () -> Unit,
     onChange: (Prefs) -> Unit,
 ) {
+    var showFolders by remember { mutableStateOf(false) }
+    var showEqSettings by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Personalización") },
@@ -401,10 +420,262 @@ fun SettingsDialog(
                         onCheckedChange = { onChange(prefs.copy(shortFolders = it)) },
                     )
                 }
+
+                TextButton(onClick = { showFolders = true }) {
+                    Text("Carpetas de música: elegir cuáles usar y cuáles apartar")
+                }
+                TextButton(onClick = { showEqSettings = true }) {
+                    Text("Ecualizador y mejoras de audio")
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Cerrar") }
         },
+    )
+    if (showFolders) {
+        FolderSelectionDialog(
+            prefs = prefs,
+            allSongs = allSongs,
+            onDismiss = { showFolders = false },
+            onChange = onChange,
+        )
+    }
+    if (showEqSettings) {
+        EqualizerDialog(
+            prefs = prefs,
+            onDismiss = { showEqSettings = false },
+            onChange = onChange,
+        )
+    }
+}
+
+@Composable
+fun FolderSelectionDialog(
+    prefs: Prefs,
+    allSongs: List<Song>,
+    onDismiss: () -> Unit,
+    onChange: (Prefs) -> Unit,
+) {
+    val folders = remember(allSongs) {
+        allSongs.groupBy { it.folder }.toSortedMap()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Carpetas de música") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Solo carpetas elegidas", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Si está apagado, se usa todo excepto las carpetas apartadas",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = prefs.onlySelectedFolders,
+                        onCheckedChange = { onChange(prefs.copy(onlySelectedFolders = it)) },
+                    )
+                }
+                if (folders.isEmpty()) {
+                    Text("No se detectaron carpetas con música.")
+                }
+                folders.forEach { (folder, list) ->
+                    val used = prefs.isFolderUsed(folder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(folder, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "${list.size} canciones" +
+                                    if (used) "" else " · apartada",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = used,
+                            onCheckedChange = { include ->
+                                onChange(
+                                    if (prefs.onlySelectedFolders) {
+                                        prefs.copy(
+                                            includedFolders = if (include) {
+                                                prefs.includedFolders + folder
+                                            } else {
+                                                prefs.includedFolders - folder
+                                            },
+                                        )
+                                    } else {
+                                        prefs.copy(
+                                            excludedFolders = if (include) {
+                                                prefs.excludedFolders - folder
+                                            } else {
+                                                prefs.excludedFolders + folder
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        onChange(
+                            prefs.copy(
+                                excludedFolders = emptySet(),
+                                includedFolders = folders.keys.toSet(),
+                            ),
+                        )
+                    }) { Text("Usar todas") }
+                    TextButton(onClick = {
+                        onChange(
+                            prefs.copy(
+                                excludedFolders = folders.keys.toSet(),
+                                includedFolders = emptySet(),
+                            ),
+                        )
+                    }) { Text("Apartar todas") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+fun EqualizerDialog(
+    prefs: Prefs,
+    onDismiss: () -> Unit,
+    onChange: (Prefs) -> Unit,
+) {
+    val bands = remember { AudioFx.bandInfo() }
+    fun update(new: Prefs) {
+        onChange(new)
+        AudioFx.apply(new)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ecualizador y mejoras de audio") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Mejoras de audio", style = MaterialTheme.typography.titleSmall)
+                    Switch(
+                        checked = prefs.eqEnabled,
+                        onCheckedChange = { update(prefs.copy(eqEnabled = it)) },
+                    )
+                }
+                Text("Presets", style = MaterialTheme.typography.titleSmall)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EqPresets.keys.forEach { name ->
+                        FilterChip(
+                            selected = prefs.eqPreset == name,
+                            onClick = {
+                                update(
+                                    prefs.copy(
+                                        eqEnabled = true,
+                                        eqPreset = name,
+                                        eqBandsMb = presetForBands(name, bands.size),
+                                    ),
+                                )
+                            },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                bands.forEach { band ->
+                    val level = prefs.eqBandsMb.getOrElse(band.index) { 0 }
+                    val label = if (band.centerFreqHz >= 1000) {
+                        "${band.centerFreqHz / 1000} kHz"
+                    } else {
+                        "${band.centerFreqHz} Hz"
+                    }
+                    Text(
+                        "$label · ${if (level > 0) "+" else ""}${level / 100} dB",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Slider(
+                        value = level.toFloat(),
+                        onValueChange = { v ->
+                            val newBands = MutableList(bands.size) { i ->
+                                prefs.eqBandsMb.getOrElse(i) { 0 }
+                            }
+                            newBands[band.index] = v.toInt()
+                            update(
+                                prefs.copy(
+                                    eqEnabled = true,
+                                    eqPreset = "Personalizado",
+                                    eqBandsMb = newBands,
+                                ),
+                            )
+                        },
+                        valueRange = band.minMb.toFloat()..band.maxMb.toFloat(),
+                    )
+                }
+                Text(
+                    "Graves (bass boost): ${prefs.bassBoost / 10}%",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Slider(
+                    value = prefs.bassBoost.toFloat(),
+                    onValueChange = {
+                        update(prefs.copy(eqEnabled = true, bassBoost = it.toInt()))
+                    },
+                    valueRange = 0f..1000f,
+                )
+                Text(
+                    "Espacial (virtualizer): ${prefs.virtualizer / 10}%",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Slider(
+                    value = prefs.virtualizer.toFloat(),
+                    onValueChange = {
+                        update(prefs.copy(eqEnabled = true, virtualizer = it.toInt()))
+                    },
+                    valueRange = 0f..1000f,
+                )
+                Text(
+                    "Preamp / volumen extra: ${if (prefs.loudnessMb > 0) "+" else ""}" +
+                        "${prefs.loudnessMb / 100} dB",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Slider(
+                    value = prefs.loudnessMb.toFloat(),
+                    onValueChange = {
+                        update(prefs.copy(eqEnabled = true, loudnessMb = it.toInt()))
+                    },
+                    valueRange = -1000f..1500f,
+                )
+                Text(
+                    "Efectos del sistema Android sobre la reproducción. " +
+                        "Sube el preamp con cuidado para no saturar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }

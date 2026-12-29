@@ -230,7 +230,22 @@ data class Prefs(
     val lyricsFontScale: Float = 1.0f,
     val roundCover: Boolean = false,
     val shortFolders: Boolean = true,
+    // Carpetas: por defecto se usa todo excepto las apartadas; en modo
+    // "solo elegidas" solo se usan las marcadas.
+    val onlySelectedFolders: Boolean = false,
+    val excludedFolders: Set<String> = emptySet(),
+    val includedFolders: Set<String> = emptySet(),
+    // Mejoras de audio (efectos del sistema sobre la sesión de ExoPlayer)
+    val eqEnabled: Boolean = false,
+    val eqPreset: String = "Plano",
+    val eqBandsMb: List<Int> = emptyList(),
+    val bassBoost: Int = 0,
+    val virtualizer: Int = 0,
+    val loudnessMb: Int = 0,
 )
+
+fun Prefs.isFolderUsed(folder: String): Boolean =
+    if (onlySelectedFolders) folder in includedFolders else folder !in excludedFolders
 
 class PrefsStore(context: Context) {
     private val sp = context.getSharedPreferences("autolyrics_prefs", Context.MODE_PRIVATE)
@@ -244,6 +259,16 @@ class PrefsStore(context: Context) {
         lyricsFontScale = sp.getFloat("lyricsFontScale", 1.0f),
         roundCover = sp.getBoolean("roundCover", false),
         shortFolders = sp.getBoolean("shortFolders", true),
+        onlySelectedFolders = sp.getBoolean("onlySelectedFolders", false),
+        excludedFolders = sp.getStringSet("excludedFolders", emptySet()) ?: emptySet(),
+        includedFolders = sp.getStringSet("includedFolders", emptySet()) ?: emptySet(),
+        eqEnabled = sp.getBoolean("eqEnabled", false),
+        eqPreset = sp.getString("eqPreset", "Plano") ?: "Plano",
+        eqBandsMb = sp.getString("eqBandsMb", "")
+            ?.split(",")?.mapNotNull { it.toIntOrNull() } ?: emptyList(),
+        bassBoost = sp.getInt("bassBoost", 0),
+        virtualizer = sp.getInt("virtualizer", 0),
+        loudnessMb = sp.getInt("loudnessMb", 0),
     )
 
     fun save(prefs: Prefs) {
@@ -254,6 +279,15 @@ class PrefsStore(context: Context) {
             .putFloat("lyricsFontScale", prefs.lyricsFontScale)
             .putBoolean("roundCover", prefs.roundCover)
             .putBoolean("shortFolders", prefs.shortFolders)
+            .putBoolean("onlySelectedFolders", prefs.onlySelectedFolders)
+            .putStringSet("excludedFolders", prefs.excludedFolders)
+            .putStringSet("includedFolders", prefs.includedFolders)
+            .putBoolean("eqEnabled", prefs.eqEnabled)
+            .putString("eqPreset", prefs.eqPreset)
+            .putString("eqBandsMb", prefs.eqBandsMb.joinToString(","))
+            .putInt("bassBoost", prefs.bassBoost)
+            .putInt("virtualizer", prefs.virtualizer)
+            .putInt("loudnessMb", prefs.loudnessMb)
             .apply()
     }
 }

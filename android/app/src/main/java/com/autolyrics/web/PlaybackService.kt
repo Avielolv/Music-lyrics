@@ -6,6 +6,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
+import androidx.media3.common.Player
 import androidx.media3.session.MediaSessionService
 
 class PlaybackService : MediaSessionService() {
@@ -29,6 +30,13 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Efectos de audio (ecualizador, graves, espacial, loudness)
+        AudioFx.attach(player.audioSessionId, PrefsStore(this).load())
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                AudioFx.attach(audioSessionId, PrefsStore(this@PlaybackService).load())
+            }
+        })
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
             .build()
@@ -45,6 +53,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        AudioFx.release()
         mediaSession?.run {
             player.release()
             release()
