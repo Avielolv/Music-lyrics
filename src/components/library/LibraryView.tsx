@@ -3,6 +3,7 @@ import type { ChangeEvent, DragEvent } from 'react'
 import {
   Disc3,
   FolderOpen,
+  FolderTree,
   Link2,
   Music2,
   Pause,
@@ -55,6 +56,7 @@ export function LibraryView({
   onUpdateTrackMetadata,
 }: LibraryViewProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const folderInputRef = useRef<HTMLInputElement | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null)
 
@@ -70,6 +72,22 @@ export function LibraryView({
       return
     }
     inputRef.current?.click()
+  }
+
+  const handleFolderChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (event.target.files && event.target.files.length > 0) {
+      const audioFiles = Array.from(event.target.files).filter(
+        (file) =>
+          file.type.startsWith("audio/") ||
+          /\.(mp3|wav|flac|aac|m4a|mp4|ogg|oga|opus|weba|webm|aiff|aif|wma|alac|caf|ape|wv)$/i.test(
+            file.name,
+          ),
+      )
+      if (audioFiles.length > 0) {
+        onAddFiles(audioFiles)
+      }
+    }
+    event.target.value = ""
   }
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -111,15 +129,27 @@ export function LibraryView({
           </p>
         </div>
 
-        <button
-          type="button"
-          id="btn-add-files"
-          className="btn btn--primary"
-          onClick={() => void handleOpenPicker()}
-        >
-          <FolderOpen size={18} />
-          <span>Añadir música</span>
-        </button>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+          <button
+            type="button"
+            id="btn-add-folder"
+            className="btn btn--ghost"
+            onClick={() => folderInputRef.current?.click()}
+          >
+            <FolderTree size={18} />
+            <span>Añadir carpeta</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-add-files"
+            className="btn btn--primary"
+            onClick={() => void handleOpenPicker()}
+          >
+            <FolderOpen size={18} />
+            <span>Añadir música</span>
+          </button>
+        </div>
 
         <input
           ref={inputRef}
@@ -129,6 +159,16 @@ export function LibraryView({
           multiple
           className="sr-only"
           onChange={handleFileChange}
+        />
+
+        <input
+          ref={folderInputRef}
+          id="audio-folder-input"
+          type="file"
+          multiple
+          className="sr-only"
+          {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+          onChange={handleFolderChange}
         />
       </header>
 
