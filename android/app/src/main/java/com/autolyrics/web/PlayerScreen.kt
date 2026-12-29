@@ -78,6 +78,7 @@ fun PlayerScreen(
 ) {
     var showLyrics by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
+    var showFidelity by remember { mutableStateOf(false) }
     var lyrics by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
     var loadingLyrics by remember(song.id) { mutableStateOf(false) }
 
@@ -221,6 +222,11 @@ fun PlayerScreen(
                 label = { Text("Ecualizador") },
             )
             FilterChip(
+                selected = showFidelity,
+                onClick = { showFidelity = true },
+                label = { Text("Fidelidad") },
+            )
+            FilterChip(
                 selected = showLyrics,
                 onClick = { showLyrics = !showLyrics },
                 label = { Text(if (showLyrics) "Ver portada" else "Ver letras") },
@@ -231,6 +237,9 @@ fun PlayerScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+    }
+    if (showFidelity) {
+        FidelityDialog(song = song, prefs = prefs, onDismiss = { showFidelity = false })
     }
     if (showEq) {
         EqualizerDialog(
