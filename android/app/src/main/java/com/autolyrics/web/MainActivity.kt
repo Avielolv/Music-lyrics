@@ -209,7 +209,10 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         controllerFuture = future
-        future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(context))
+        future.addListener(
+            { runCatching { controller = future.get() } },
+            ContextCompat.getMainExecutor(context),
+        )
         onDispose {
             controllerFuture?.let { MediaController.releaseFuture(it) }
         }
