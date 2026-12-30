@@ -251,6 +251,18 @@ data class Prefs(
     val buttonShape: Int = 0, // 0 píldora, 1 redondos, 2 cuadrados
     val fontStyle: Int = 0, // 0 sistema, 1 serif, 2 monoespaciada, 3 cursiva
     val cornerStyle: Int = 1, // 0 rectas, 1 suaves, 2 muy redondas
+    // Fase 2: personalización extrema
+    val customColorEnabled: Boolean = false,
+    val customColorArgb: Int = 0xFF6750A4.toInt(),
+    val backgroundStyle: Int = 0, // 0 degradado, 1 sólido, 2 AMOLED, 3 portada difuminada
+    val surfaceAlpha: Float = 1.0f,
+    val controlSize: Int = 1, // 0 compacto, 1 normal, 2 grande
+    val playerLayout: Int = 0, // 0 portada grande, 1 minimalista, 2 centrado
+    val animationMode: Int = 0, // 0 activadas, 1 reducidas, 2 desactivadas
+    val swipeGestures: Boolean = true,
+    val doubleTapGesture: Boolean = true,
+    val libraryGrid: Boolean = false,
+    val libraryCoverSize: Int = 1, // 0 pequeña, 1 normal, 2 grande
 )
 
 fun Prefs.isFolderUsed(folder: String): Boolean =
@@ -284,6 +296,17 @@ class PrefsStore(context: Context) {
         buttonShape = sp.getInt("buttonShape", 0),
         fontStyle = sp.getInt("fontStyle", 0),
         cornerStyle = sp.getInt("cornerStyle", 1),
+        customColorEnabled = sp.getBoolean("customColorEnabled", false),
+        customColorArgb = sp.getInt("customColorArgb", 0xFF6750A4.toInt()),
+        backgroundStyle = sp.getInt("backgroundStyle", 0),
+        surfaceAlpha = sp.getFloat("surfaceAlpha", 1.0f),
+        controlSize = sp.getInt("controlSize", 1),
+        playerLayout = sp.getInt("playerLayout", 0),
+        animationMode = sp.getInt("animationMode", 0),
+        swipeGestures = sp.getBoolean("swipeGestures", true),
+        doubleTapGesture = sp.getBoolean("doubleTapGesture", true),
+        libraryGrid = sp.getBoolean("libraryGrid", false),
+        libraryCoverSize = sp.getInt("libraryCoverSize", 1),
     )
 
     fun save(prefs: Prefs) {
@@ -308,6 +331,17 @@ class PrefsStore(context: Context) {
             .putInt("buttonShape", prefs.buttonShape)
             .putInt("fontStyle", prefs.fontStyle)
             .putInt("cornerStyle", prefs.cornerStyle)
+            .putBoolean("customColorEnabled", prefs.customColorEnabled)
+            .putInt("customColorArgb", prefs.customColorArgb)
+            .putInt("backgroundStyle", prefs.backgroundStyle)
+            .putFloat("surfaceAlpha", prefs.surfaceAlpha)
+            .putInt("controlSize", prefs.controlSize)
+            .putInt("playerLayout", prefs.playerLayout)
+            .putInt("animationMode", prefs.animationMode)
+            .putBoolean("swipeGestures", prefs.swipeGestures)
+            .putBoolean("doubleTapGesture", prefs.doubleTapGesture)
+            .putBoolean("libraryGrid", prefs.libraryGrid)
+            .putInt("libraryCoverSize", prefs.libraryCoverSize)
             .apply()
     }
 }
@@ -318,3 +352,47 @@ fun formatDuration(ms: Long): String {
     val sec = totalSec % 60
     return "%d:%02d".format(min, sec)
 }
+
+
+// Perfil de personalización exportable/importable (JSON, sin carpetas ni EQ)
+fun Prefs.toProfileJson(): String = JSONObject().apply {
+    put("app", "Music-lyrics"); put("version", 2)
+    put("themeMode", themeMode.name); put("dynamicColor", dynamicColor)
+    put("seedIndex", seedIndex); put("lyricsFontScale", lyricsFontScale.toDouble())
+    put("roundCover", roundCover); put("shortFolders", shortFolders)
+    put("buttonShape", buttonShape); put("fontStyle", fontStyle); put("cornerStyle", cornerStyle)
+    put("customColorEnabled", customColorEnabled)
+    put("customColorHex", "#%06X".format(customColorArgb and 0xFFFFFF))
+    put("backgroundStyle", backgroundStyle); put("surfaceAlpha", surfaceAlpha.toDouble())
+    put("controlSize", controlSize); put("playerLayout", playerLayout)
+    put("animationMode", animationMode); put("swipeGestures", swipeGestures)
+    put("doubleTapGesture", doubleTapGesture); put("libraryGrid", libraryGrid)
+    put("libraryCoverSize", libraryCoverSize)
+}.toString(2)
+
+fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
+    val o = JSONObject(raw.trim())
+    val hex = o.optString("customColorHex", "").removePrefix("#")
+    copy(
+        themeMode = runCatching { ThemeMode.valueOf(o.optString("themeMode", themeMode.name)) }.getOrDefault(themeMode),
+        dynamicColor = o.optBoolean("dynamicColor", dynamicColor),
+        seedIndex = o.optInt("seedIndex", seedIndex).coerceIn(0, 6),
+        lyricsFontScale = o.optDouble("lyricsFontScale", lyricsFontScale.toDouble()).toFloat().coerceIn(0.7f, 1.6f),
+        roundCover = o.optBoolean("roundCover", roundCover),
+        shortFolders = o.optBoolean("shortFolders", shortFolders),
+        buttonShape = o.optInt("buttonShape", buttonShape).coerceIn(0, 2),
+        fontStyle = o.optInt("fontStyle", fontStyle).coerceIn(0, 3),
+        cornerStyle = o.optInt("cornerStyle", cornerStyle).coerceIn(0, 2),
+        customColorEnabled = o.optBoolean("customColorEnabled", customColorEnabled),
+        customColorArgb = if (hex.length == 6) (0xFF000000 or hex.toLong(16)).toInt() else customColorArgb,
+        backgroundStyle = o.optInt("backgroundStyle", backgroundStyle).coerceIn(0, 3),
+        surfaceAlpha = o.optDouble("surfaceAlpha", surfaceAlpha.toDouble()).toFloat().coerceIn(0.4f, 1f),
+        controlSize = o.optInt("controlSize", controlSize).coerceIn(0, 2),
+        playerLayout = o.optInt("playerLayout", playerLayout).coerceIn(0, 2),
+        animationMode = o.optInt("animationMode", animationMode).coerceIn(0, 2),
+        swipeGestures = o.optBoolean("swipeGestures", swipeGestures),
+        doubleTapGesture = o.optBoolean("doubleTapGesture", doubleTapGesture),
+        libraryGrid = o.optBoolean("libraryGrid", libraryGrid),
+        libraryCoverSize = o.optInt("libraryCoverSize", libraryCoverSize).coerceIn(0, 2),
+    )
+}.getOrNull()
