@@ -29,9 +29,13 @@ identidad propia; no se copia la interfaz ni el motor propietario de Poweramp.
    portada con sombra y esquinas, controles circulares, badge de fidelidad
    real, biblioteca y mini-reproductor pulidos, animaciones. Sin tocar DSP
    ni decodificación.
-2. **Personalización extrema**: editor de colores RGB/HEX, fondos,
-   transparencia/desenfoque, tamaño de controles, diseños alternativos,
-   gestos, perfiles exportables/importables. Todo persistente.
+2. **Personalización extrema (hecha, 2026-12-29)**: editor RGB/HEX con
+   vista previa, fondos degradado/sólido/AMOLED/portada difuminada,
+   transparencia de superficies, tamaño de controles, 3 diseños de
+   reproductor, animaciones configurables, gestos (deslizar y doble
+   toque), biblioteca lista/cuadrícula con tamaño de portada, perfiles
+   JSON exportables/importables por portapapeles. Pendiente: fondo con
+   imagen propia del usuario y exportar a archivo vía SAF.
 3. **DSP propio en C++ (JNI)**: AudioProcessor de Media3 con biquads:
    EQ gráfico y paramétrico reales, preamp, bass/treble, compresor,
    limitador, stereo width, crossfeed, balance, normalización,
