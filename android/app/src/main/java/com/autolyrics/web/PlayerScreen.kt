@@ -2,6 +2,10 @@
 
 package com.autolyrics.web
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +53,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -91,6 +102,7 @@ fun PlayerScreen(
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("Reproduciendo", maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -102,6 +114,18 @@ fun PlayerScreen(
             )
         },
     ) { padding ->
+        val scheme = MaterialTheme.colorScheme
+        Box(
+            modifier = Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(
+                        scheme.primary.copy(alpha = 0.28f),
+                        scheme.background,
+                        scheme.background,
+                    ),
+                ),
+            ),
+        ) {
         Column(
             modifier = Modifier.padding(padding).fillMaxSize()
                 .padding(horizontal = 24.dp, vertical = 8.dp),
@@ -113,20 +137,32 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                if (showLyrics) {
-                    LyricsView(
-                        lyrics = lyrics,
-                        loading = loadingLyrics,
-                        positionMs = positionMs,
-                        fontScale = prefs.lyricsFontScale,
-                        onLineClick = { onSeek(it) },
-                    )
-                } else {
-                    Artwork(
-                        song,
-                        Modifier.fillMaxWidth(0.92f).aspectRatio(1f),
-                        round = prefs.roundCover,
-                    )
+                Crossfade(targetState = showLyrics, label = "portada-letras") { lyricsMode ->
+                    if (lyricsMode) {
+                        LyricsView(
+                            lyrics = lyrics,
+                            loading = loadingLyrics,
+                            positionMs = positionMs,
+                            fontScale = prefs.lyricsFontScale,
+                            onLineClick = { onSeek(it) },
+                        )
+                    } else {
+                        val coverScale by animateFloatAsState(
+                            targetValue = if (isPlaying) 1f else 0.96f,
+                            label = "portada-escala",
+                        )
+                        Artwork(
+                            song,
+                            Modifier.fillMaxWidth(0.92f).aspectRatio(1f)
+                                .scale(coverScale)
+                                .shadow(
+                                    elevation = 24.dp,
+                                    shape = if (prefs.roundCover) CircleShape
+                                    else RoundedCornerShape(24.dp),
+                                ),
+                            round = prefs.roundCover,
+                        )
+                    }
                 }
             }
 
@@ -147,6 +183,31 @@ fun PlayerScreen(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
+
+            // Badge de fidelidad con datos reales (veredicto de Fidelity);
+            // tocarlo abre el panel completo. No afirma hi-res si hay
+            // resampling: el texto viene de probeFidelity.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var badge by remember(song.id, prefs) { mutableStateOf<String?>(null) }
+            LaunchedEffect(song.id, prefs) {
+                badge = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { probeFidelity(context, song, prefs).verdict }.getOrNull()
+                }
+            }
+            badge?.let { text ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(50))
+                        .clickable { showFidelity = true }
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
 
             Spacer(Modifier.height(8.dp))
             var scrubbing by remember { mutableStateOf<Float?>(null) }
@@ -179,22 +240,42 @@ fun PlayerScreen(
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = onPrevious, modifier = Modifier.size(56.dp)) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier.size(56.dp).clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                ) {
                     Icon(
                         Icons.Filled.SkipPrevious,
                         contentDescription = "Anterior",
                         modifier = Modifier.size(36.dp),
                     )
                 }
-                IconButton(onClick = onPlayPause, modifier = Modifier.size(72.dp)) {
+                Box(
+                    modifier = Modifier.size(76.dp).clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.tertiary,
+                                ),
+                            ),
+                        )
+                        .clickable { onPlayPause() },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pausar" else "Reproducir",
-                        modifier = Modifier.size(56.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(42.dp),
+                        tint = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(56.dp)) {
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.size(56.dp).clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                ) {
                     Icon(
                         Icons.Filled.SkipNext,
                         contentDescription = "Siguiente",
@@ -236,6 +317,7 @@ fun PlayerScreen(
             )
             }
             Spacer(Modifier.height(12.dp))
+        }
         }
     }
     if (showFidelity) {
@@ -352,6 +434,11 @@ fun SettingsDialog(
                         selected = prefs.themeMode == ThemeMode.DARK,
                         onClick = { onChange(prefs.copy(themeMode = ThemeMode.DARK)) },
                         label = { Text("Oscuro") },
+                    )
+                    FilterChip(
+                        selected = prefs.themeMode == ThemeMode.AMOLED,
+                        onClick = { onChange(prefs.copy(themeMode = ThemeMode.AMOLED)) },
+                        label = { Text("AMOLED") },
                     )
                 }
 
