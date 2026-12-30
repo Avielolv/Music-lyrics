@@ -7,6 +7,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +49,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -116,16 +122,50 @@ fun PlayerScreen(
     ) { padding ->
         val scheme = MaterialTheme.colorScheme
         Box(
-            modifier = Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(
-                        scheme.primary.copy(alpha = 0.28f),
-                        scheme.background,
-                        scheme.background,
-                    ),
+            modifier = Modifier.fillMaxSize()
+                .then(
+                    when (prefs.backgroundStyle) {
+                        1 -> Modifier.background(scheme.background)
+                        2 -> Modifier.background(Color.Black)
+                        else -> Modifier.background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    scheme.primary.copy(alpha = 0.28f),
+                                    scheme.background,
+                                    scheme.background,
+                                ),
+                            ),
+                        )
+                    },
+                )
+                .then(
+                    if (prefs.swipeGestures || prefs.doubleTapGesture) {
+                        Modifier.pointerInput(prefs.swipeGestures, prefs.doubleTapGesture) {
+                            if (prefs.doubleTapGesture) {
+                                detectTapGestures(onDoubleTap = { onPlayPause() })
+                            }
+                        }.pointerInput(prefs.swipeGestures) {
+                            if (prefs.swipeGestures) {
+                                var total = 0f
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        if (total < -120f) onNext() else if (total > 120f) onPrevious()
+                                        total = 0f
+                                    },
+                                ) { _, drag -> total += drag }
+                            }
+                        }
+                    } else Modifier,
                 ),
-            ),
         ) {
+            if (prefs.backgroundStyle == 3) {
+                // Portada difuminada de fondo (blur real de Compose)
+                Artwork(
+                    song,
+                    Modifier.fillMaxSize().blur(48.dp),
+                )
+                Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = 0.55f)))
+            }
         Column(
             modifier = Modifier.padding(padding).fillMaxSize()
                 .padding(horizontal = 24.dp, vertical = 8.dp),
@@ -148,12 +188,17 @@ fun PlayerScreen(
                         )
                     } else {
                         val coverScale by animateFloatAsState(
-                            targetValue = if (isPlaying) 1f else 0.96f,
+                            targetValue = when {
+                                prefs.animationMode == 2 -> 1f
+                                isPlaying -> 1f
+                                prefs.animationMode == 1 -> 0.99f
+                                else -> 0.96f
+                            },
                             label = "portada-escala",
                         )
                         Artwork(
                             song,
-                            Modifier.fillMaxWidth(0.92f).aspectRatio(1f)
+                            Modifier.fillMaxWidth(when (prefs.playerLayout) { 1 -> 0.55f; 2 -> 0.75f; else -> 0.92f }).aspectRatio(1f)
                                 .scale(coverScale)
                                 .shadow(
                                     elevation = 24.dp,
@@ -173,7 +218,8 @@ fun PlayerScreen(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                textAlign = if (prefs.playerLayout == 1) TextAlign.Start else TextAlign.Center,
+                modifier = if (prefs.playerLayout == 1) Modifier.fillMaxWidth() else Modifier,
             )
             Text(
                 "${song.artist} · ${song.album}",
@@ -242,7 +288,7 @@ fun PlayerScreen(
                 }
                 IconButton(
                     onClick = onPrevious,
-                    modifier = Modifier.size(56.dp).clip(CircleShape)
+                    modifier = Modifier.size(when (prefs.controlSize) { 0 -> 44.dp; 2 -> 68.dp; else -> 56.dp }).clip(CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                 ) {
                     Icon(
@@ -252,7 +298,7 @@ fun PlayerScreen(
                     )
                 }
                 Box(
-                    modifier = Modifier.size(76.dp).clip(CircleShape)
+                    modifier = Modifier.size(when (prefs.controlSize) { 0 -> 60.dp; 2 -> 92.dp; else -> 76.dp }).clip(CircleShape)
                         .background(
                             Brush.linearGradient(
                                 listOf(
@@ -273,7 +319,7 @@ fun PlayerScreen(
                 }
                 IconButton(
                     onClick = onNext,
-                    modifier = Modifier.size(56.dp).clip(CircleShape)
+                    modifier = Modifier.size(when (prefs.controlSize) { 0 -> 44.dp; 2 -> 68.dp; else -> 56.dp }).clip(CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                 ) {
                     Icon(
@@ -547,6 +593,144 @@ fun SettingsDialog(
                             label = { Text(name) },
                         )
                     }
+                }
+
+
+                // ---- Fase 2: personalización extrema ----
+                Text("Color personalizado", style = MaterialTheme.typography.titleSmall)
+                Row(modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Usar mi color", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = prefs.customColorEnabled,
+                        onCheckedChange = { onChange(prefs.copy(customColorEnabled = it)) })
+                }
+                if (prefs.customColorEnabled) {
+                    val argb = prefs.customColorArgb
+                    var r by remember(argb) { mutableStateOf(((argb shr 16) and 0xFF).toFloat()) }
+                    var g by remember(argb) { mutableStateOf(((argb shr 8) and 0xFF).toFloat()) }
+                    var b by remember(argb) { mutableStateOf((argb and 0xFF).toFloat()) }
+                    var hex by remember(argb) { mutableStateOf("#%06X".format(argb and 0xFFFFFF)) }
+                    fun applyRgb() {
+                        val v = (0xFF000000 or (r.toInt().toLong() shl 16) or
+                            (g.toInt().toLong() shl 8) or b.toInt().toLong()).toInt()
+                        hex = "#%06X".format(v and 0xFFFFFF)
+                        onChange(prefs.copy(customColorArgb = v))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Color(argb)))
+                        OutlinedTextField(value = hex, onValueChange = { input ->
+                            hex = input
+                            val clean = input.trim().removePrefix("#")
+                            if (clean.length == 6) clean.toLongOrNull(16)?.let { v ->
+                                onChange(prefs.copy(customColorArgb = (0xFF000000 or v).toInt()))
+                            }
+                        }, label = { Text("HEX #RRGGBB") }, singleLine = true,
+                            modifier = Modifier.width(170.dp))
+                    }
+                    Text("Rojo ${r.toInt()}", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = r, onValueChange = { r = it }, onValueChangeFinished = { applyRgb() }, valueRange = 0f..255f)
+                    Text("Verde ${g.toInt()}", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = g, onValueChange = { g = it }, onValueChangeFinished = { applyRgb() }, valueRange = 0f..255f)
+                    Text("Azul ${b.toInt()}", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = b, onValueChange = { b = it }, onValueChangeFinished = { applyRgb() }, valueRange = 0f..255f)
+                }
+
+                Text("Fondo del reproductor", style = MaterialTheme.typography.titleSmall)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Degradado", "Sólido", "AMOLED", "Portada difuminada").forEachIndexed { i, name ->
+                        FilterChip(selected = prefs.backgroundStyle == i,
+                            onClick = { onChange(prefs.copy(backgroundStyle = i)) },
+                            label = { Text(name) })
+                    }
+                }
+                Text("Transparencia de superficies: ${(prefs.surfaceAlpha * 100).toInt()}%",
+                    style = MaterialTheme.typography.titleSmall)
+                Slider(value = prefs.surfaceAlpha,
+                    onValueChange = { onChange(prefs.copy(surfaceAlpha = it)) },
+                    valueRange = 0.4f..1f)
+
+                Text("Tamaño de controles", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Compacto", "Normal", "Grande").forEachIndexed { i, name ->
+                        FilterChip(selected = prefs.controlSize == i,
+                            onClick = { onChange(prefs.copy(controlSize = i)) },
+                            label = { Text(name) })
+                    }
+                }
+                Text("Diseño del reproductor", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Portada grande", "Minimalista", "Centrado").forEachIndexed { i, name ->
+                        FilterChip(selected = prefs.playerLayout == i,
+                            onClick = { onChange(prefs.copy(playerLayout = i)) },
+                            label = { Text(name) })
+                    }
+                }
+                Text("Animaciones", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Activadas", "Reducidas", "Desactivadas").forEachIndexed { i, name ->
+                        FilterChip(selected = prefs.animationMode == i,
+                            onClick = { onChange(prefs.copy(animationMode = i)) },
+                            label = { Text(name) })
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Deslizar: siguiente/anterior", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = prefs.swipeGestures,
+                        onCheckedChange = { onChange(prefs.copy(swipeGestures = it)) })
+                }
+                Row(modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Doble toque: reproducir/pausar", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = prefs.doubleTapGesture,
+                        onCheckedChange = { onChange(prefs.copy(doubleTapGesture = it)) })
+                }
+
+                Text("Biblioteca", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !prefs.libraryGrid,
+                        onClick = { onChange(prefs.copy(libraryGrid = false)) },
+                        label = { Text("Lista") })
+                    FilterChip(selected = prefs.libraryGrid,
+                        onClick = { onChange(prefs.copy(libraryGrid = true)) },
+                        label = { Text("Cuadrícula") })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Portada pequeña", "Normal", "Grande").forEachIndexed { i, name ->
+                        FilterChip(selected = prefs.libraryCoverSize == i,
+                            onClick = { onChange(prefs.copy(libraryCoverSize = i)) },
+                            label = { Text(name) })
+                    }
+                }
+
+                Text("Perfil de personalización (JSON)", style = MaterialTheme.typography.titleSmall)
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                var profileText by remember { mutableStateOf("") }
+                var profileMsg by remember { mutableStateOf<String?>(null) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        profileText = prefs.toProfileJson()
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(profileText))
+                        profileMsg = "Perfil copiado al portapapeles"
+                    }) { Text("Exportar y copiar") }
+                    TextButton(onClick = {
+                        val imported = prefs.applyProfileJson(profileText)
+                        if (imported != null) {
+                            onChange(imported); profileMsg = "Perfil importado"
+                        } else profileMsg = "JSON no válido"
+                    }) { Text("Importar") }
+                }
+                OutlinedTextField(value = profileText, onValueChange = { profileText = it },
+                    label = { Text("Pega aquí un perfil JSON para importar") },
+                    modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
+                profileMsg?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary)
                 }
 
                 TextButton(onClick = { showFolders = true }) {
