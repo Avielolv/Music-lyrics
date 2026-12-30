@@ -383,6 +383,8 @@ data class Prefs(
     val dspCompressor: Int = 0, // 0..100
     val dspLimiter: Boolean = true,
     val dspNormalize: Boolean = false,
+    val dspFirEnabled: Boolean = false, // Fase 8: FIR fase lineal opcional
+    val dspFirCutoffKhz: Int = 16, // 8..20 kHz
     // Fase 6: funciones avanzadas
     val crossfadeSec: Int = 0, // 0 = sin fundido entre canciones, máx 12
     val replayGainMode: Int = 0, // 0 apagado, 1 por canción, 2 por álbum
@@ -446,6 +448,8 @@ class PrefsStore(context: Context) {
         dspCompressor = sp.getInt("dspCompressor", 0),
         dspLimiter = sp.getBoolean("dspLimiter", true),
         dspNormalize = sp.getBoolean("dspNormalize", false),
+        dspFirEnabled = sp.getBoolean("dspFirEnabled", false),
+        dspFirCutoffKhz = sp.getInt("dspFirCutoffKhz", 16).coerceIn(8, 20),
         crossfadeSec = sp.getInt("crossfadeSec", 0).coerceIn(0, 12),
         replayGainMode = sp.getInt("replayGainMode", 0).coerceIn(0, 2),
         fadeMs = sp.getInt("fadeMs", 300).coerceIn(0, 2000),
@@ -499,6 +503,8 @@ class PrefsStore(context: Context) {
             .putInt("dspCompressor", prefs.dspCompressor)
             .putBoolean("dspLimiter", prefs.dspLimiter)
             .putBoolean("dspNormalize", prefs.dspNormalize)
+            .putBoolean("dspFirEnabled", prefs.dspFirEnabled)
+            .putInt("dspFirCutoffKhz", prefs.dspFirCutoffKhz)
             .putInt("crossfadeSec", prefs.crossfadeSec)
             .putInt("replayGainMode", prefs.replayGainMode)
             .putInt("fadeMs", prefs.fadeMs)
