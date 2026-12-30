@@ -439,6 +439,44 @@ data class Prefs(
     val lyricsAutoHideControls: Boolean = true, // pantalla casi completa
     val visualizerEnabled: Boolean = true,
     val resumeEnabled: Boolean = true,
+    // ── Etapa 3: centro de personalización (Panel A, Identidad C) ──────
+    val identity: Int = 2, // 0 Editorial, 1 Hi-Fi/Estudio, 2 Glass/Neón (C)
+    val useCustomTheme: Boolean = false,
+    val themePrimary: Int = 0xFFB388FF.toInt(),
+    val themeSecondary: Int = 0xFF7C4DFF.toInt(),
+    val themeAccent: Int = 0xFF00E5FF.toInt(),
+    val themeBackground: Int = 0xFF120826.toInt(),
+    val themeSurface: Int = 0xFF1E1238.toInt(),
+    val themeCard: Int = 0xFF28194A.toInt(),
+    val themeButton: Int = 0xFF7C4DFF.toInt(),
+    val themeText: Int = 0xFFF5F0FF.toInt(),
+    val themeIcon: Int = 0xFFD0BCFF.toInt(),
+    val themeBar: Int = 0xFF00E5FF.toInt(),
+    val themeBorder: Int = 0xFF4A3670.toInt(),
+    val gradientStart: Int = 0xFF311B92.toInt(),
+    val gradientEnd: Int = 0xFF120826.toInt(),
+    val bgLibraryStyle: Int = 0, // 0 degradado identidad, 1 sólido, 2 degradado propio, 3 AMOLED
+    val bgLyricsStyle: Int = 0, // 0 identidad, 1 sólido, 2 degradado propio, 3 AMOLED
+    val bgDarken: Float = 0.55f,
+    val bgBlurDp: Int = 48,
+    val coverShape: Int = 0, // 0 redondeada, 1 círculo, 2 cuadrada, 3 muy redonda
+    val coverScale: Float = 1.0f,
+    val controlSpacing: Int = 8,
+    val showShuffleRepeat: Boolean = true,
+    val progressStyle: Int = 0, // 0 normal, 1 acento, 2 fina
+    val fontScaleGlobal: Float = 1.0f,
+    val fontWeightGlobal: Int = 400,
+    val letterSpacingEm: Float = 0.0f,
+    val importedFontPath: String = "",
+    val animationSpeed: Float = 1.0f,
+    val animationIntensity: Float = 1.0f,
+    val libraryColumns: Int = 0, // 0 adaptativo, 2, 3, 4
+    val libraryDensity: Int = 1, // 0 compacta, 1 normal, 2 amplia
+    val librarySort: Int = 0, // 0 título, 1 artista, 2 álbum, 3 duración
+    val libraryCardStyle: Int = 0, // 0 cristal, 1 plana, 2 borde neón
+    val showTabFolders: Boolean = true,
+    val showTabAlbums: Boolean = true,
+    val showTabArtists: Boolean = true,
 )
 
 fun Prefs.isFolderUsed(folder: String): Boolean =
@@ -522,6 +560,43 @@ class PrefsStore(context: Context) {
         lyricsAutoHideControls = sp.getBoolean("lyricsAutoHideControls", true),
         visualizerEnabled = sp.getBoolean("visualizerEnabled", true),
         resumeEnabled = sp.getBoolean("resumeEnabled", true),
+        identity = sp.getInt("identity", 2).coerceIn(0, 2),
+        useCustomTheme = sp.getBoolean("useCustomTheme", false),
+        themePrimary = sp.getInt("themePrimary", 0xFFB388FF.toInt()),
+        themeSecondary = sp.getInt("themeSecondary", 0xFF7C4DFF.toInt()),
+        themeAccent = sp.getInt("themeAccent", 0xFF00E5FF.toInt()),
+        themeBackground = sp.getInt("themeBackground", 0xFF120826.toInt()),
+        themeSurface = sp.getInt("themeSurface", 0xFF1E1238.toInt()),
+        themeCard = sp.getInt("themeCard", 0xFF28194A.toInt()),
+        themeButton = sp.getInt("themeButton", 0xFF7C4DFF.toInt()),
+        themeText = sp.getInt("themeText", 0xFFF5F0FF.toInt()),
+        themeIcon = sp.getInt("themeIcon", 0xFFD0BCFF.toInt()),
+        themeBar = sp.getInt("themeBar", 0xFF00E5FF.toInt()),
+        themeBorder = sp.getInt("themeBorder", 0xFF4A3670.toInt()),
+        gradientStart = sp.getInt("gradientStart", 0xFF311B92.toInt()),
+        gradientEnd = sp.getInt("gradientEnd", 0xFF120826.toInt()),
+        bgLibraryStyle = sp.getInt("bgLibraryStyle", 0).coerceIn(0, 3),
+        bgLyricsStyle = sp.getInt("bgLyricsStyle", 0).coerceIn(0, 3),
+        bgDarken = sp.getFloat("bgDarken", 0.55f).coerceIn(0f, 0.9f),
+        bgBlurDp = sp.getInt("bgBlurDp", 48).coerceIn(0, 80),
+        coverShape = sp.getInt("coverShape", 0).coerceIn(0, 3),
+        coverScale = sp.getFloat("coverScale", 1.0f).coerceIn(0.6f, 1.0f),
+        controlSpacing = sp.getInt("controlSpacing", 8).coerceIn(0, 32),
+        showShuffleRepeat = sp.getBoolean("showShuffleRepeat", true),
+        progressStyle = sp.getInt("progressStyle", 0).coerceIn(0, 2),
+        fontScaleGlobal = sp.getFloat("fontScaleGlobal", 1.0f).coerceIn(0.8f, 1.4f),
+        fontWeightGlobal = sp.getInt("fontWeightGlobal", 400).coerceIn(300, 800),
+        letterSpacingEm = sp.getFloat("letterSpacingEm", 0.0f).coerceIn(-0.02f, 0.12f),
+        importedFontPath = sp.getString("importedFontPath", "") ?: "",
+        animationSpeed = sp.getFloat("animationSpeed", 1.0f).coerceIn(0.25f, 2.5f),
+        animationIntensity = sp.getFloat("animationIntensity", 1.0f).coerceIn(0f, 1.5f),
+        libraryColumns = sp.getInt("libraryColumns", 0).coerceIn(0, 4),
+        libraryDensity = sp.getInt("libraryDensity", 1).coerceIn(0, 2),
+        librarySort = sp.getInt("librarySort", 0).coerceIn(0, 3),
+        libraryCardStyle = sp.getInt("libraryCardStyle", 0).coerceIn(0, 2),
+        showTabFolders = sp.getBoolean("showTabFolders", true),
+        showTabAlbums = sp.getBoolean("showTabAlbums", true),
+        showTabArtists = sp.getBoolean("showTabArtists", true),
     )
 
     fun save(prefs: Prefs) {
@@ -596,6 +671,43 @@ class PrefsStore(context: Context) {
             .putBoolean("lyricsAutoHideControls", prefs.lyricsAutoHideControls)
             .putBoolean("visualizerEnabled", prefs.visualizerEnabled)
             .putBoolean("resumeEnabled", prefs.resumeEnabled)
+            .putInt("identity", prefs.identity)
+            .putBoolean("useCustomTheme", prefs.useCustomTheme)
+            .putInt("themePrimary", prefs.themePrimary)
+            .putInt("themeSecondary", prefs.themeSecondary)
+            .putInt("themeAccent", prefs.themeAccent)
+            .putInt("themeBackground", prefs.themeBackground)
+            .putInt("themeSurface", prefs.themeSurface)
+            .putInt("themeCard", prefs.themeCard)
+            .putInt("themeButton", prefs.themeButton)
+            .putInt("themeText", prefs.themeText)
+            .putInt("themeIcon", prefs.themeIcon)
+            .putInt("themeBar", prefs.themeBar)
+            .putInt("themeBorder", prefs.themeBorder)
+            .putInt("gradientStart", prefs.gradientStart)
+            .putInt("gradientEnd", prefs.gradientEnd)
+            .putInt("bgLibraryStyle", prefs.bgLibraryStyle)
+            .putInt("bgLyricsStyle", prefs.bgLyricsStyle)
+            .putFloat("bgDarken", prefs.bgDarken)
+            .putInt("bgBlurDp", prefs.bgBlurDp)
+            .putInt("coverShape", prefs.coverShape)
+            .putFloat("coverScale", prefs.coverScale)
+            .putInt("controlSpacing", prefs.controlSpacing)
+            .putBoolean("showShuffleRepeat", prefs.showShuffleRepeat)
+            .putInt("progressStyle", prefs.progressStyle)
+            .putFloat("fontScaleGlobal", prefs.fontScaleGlobal)
+            .putInt("fontWeightGlobal", prefs.fontWeightGlobal)
+            .putFloat("letterSpacingEm", prefs.letterSpacingEm)
+            .putString("importedFontPath", prefs.importedFontPath)
+            .putFloat("animationSpeed", prefs.animationSpeed)
+            .putFloat("animationIntensity", prefs.animationIntensity)
+            .putInt("libraryColumns", prefs.libraryColumns)
+            .putInt("libraryDensity", prefs.libraryDensity)
+            .putInt("librarySort", prefs.librarySort)
+            .putInt("libraryCardStyle", prefs.libraryCardStyle)
+            .putBoolean("showTabFolders", prefs.showTabFolders)
+            .putBoolean("showTabAlbums", prefs.showTabAlbums)
+            .putBoolean("showTabArtists", prefs.showTabArtists)
             .apply()
     }
 
@@ -641,7 +753,7 @@ fun formatDuration(ms: Long): String {
 
 // Perfil de personalización exportable/importable (JSON, sin carpetas ni EQ)
 fun Prefs.toProfileJson(): String = JSONObject().apply {
-    put("app", "Music-lyrics"); put("version", 2)
+    put("app", "Music-lyrics"); put("version", 3)
     put("themeMode", themeMode.name); put("dynamicColor", dynamicColor)
     put("seedIndex", seedIndex); put("lyricsFontScale", lyricsFontScale.toDouble())
     put("roundCover", roundCover); put("shortFolders", shortFolders)
@@ -664,6 +776,25 @@ fun Prefs.toProfileJson(): String = JSONObject().apply {
     put("lyricsDoubleTapPause", lyricsDoubleTapPause)
     put("lyricsTapControls", lyricsTapControls)
     put("lyricsAutoHideControls", lyricsAutoHideControls)
+    put("identity", identity); put("useCustomTheme", useCustomTheme)
+    put("themePrimary", themePrimary); put("themeSecondary", themeSecondary)
+    put("themeAccent", themeAccent); put("themeBackground", themeBackground)
+    put("themeSurface", themeSurface); put("themeCard", themeCard)
+    put("themeButton", themeButton); put("themeText", themeText)
+    put("themeIcon", themeIcon); put("themeBar", themeBar); put("themeBorder", themeBorder)
+    put("gradientStart", gradientStart); put("gradientEnd", gradientEnd)
+    put("bgLibraryStyle", bgLibraryStyle); put("bgLyricsStyle", bgLyricsStyle)
+    put("bgDarken", bgDarken.toDouble()); put("bgBlurDp", bgBlurDp)
+    put("coverShape", coverShape); put("coverScale", coverScale.toDouble())
+    put("controlSpacing", controlSpacing); put("showShuffleRepeat", showShuffleRepeat)
+    put("progressStyle", progressStyle); put("fontScaleGlobal", fontScaleGlobal.toDouble())
+    put("fontWeightGlobal", fontWeightGlobal); put("letterSpacingEm", letterSpacingEm.toDouble())
+    put("animationSpeed", animationSpeed.toDouble())
+    put("animationIntensity", animationIntensity.toDouble())
+    put("libraryColumns", libraryColumns); put("libraryDensity", libraryDensity)
+    put("librarySort", librarySort); put("libraryCardStyle", libraryCardStyle)
+    put("showTabFolders", showTabFolders); put("showTabAlbums", showTabAlbums)
+    put("showTabArtists", showTabArtists)
 }.toString(2)
 
 fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
@@ -709,5 +840,41 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
         lyricsDoubleTapPause = o.optBoolean("lyricsDoubleTapPause", lyricsDoubleTapPause),
         lyricsTapControls = o.optBoolean("lyricsTapControls", lyricsTapControls),
         lyricsAutoHideControls = o.optBoolean("lyricsAutoHideControls", lyricsAutoHideControls),
+        identity = o.optInt("identity", identity).coerceIn(0, 2),
+        useCustomTheme = o.optBoolean("useCustomTheme", useCustomTheme),
+        themePrimary = o.optInt("themePrimary", themePrimary),
+        themeSecondary = o.optInt("themeSecondary", themeSecondary),
+        themeAccent = o.optInt("themeAccent", themeAccent),
+        themeBackground = o.optInt("themeBackground", themeBackground),
+        themeSurface = o.optInt("themeSurface", themeSurface),
+        themeCard = o.optInt("themeCard", themeCard),
+        themeButton = o.optInt("themeButton", themeButton),
+        themeText = o.optInt("themeText", themeText),
+        themeIcon = o.optInt("themeIcon", themeIcon),
+        themeBar = o.optInt("themeBar", themeBar),
+        themeBorder = o.optInt("themeBorder", themeBorder),
+        gradientStart = o.optInt("gradientStart", gradientStart),
+        gradientEnd = o.optInt("gradientEnd", gradientEnd),
+        bgLibraryStyle = o.optInt("bgLibraryStyle", bgLibraryStyle).coerceIn(0, 3),
+        bgLyricsStyle = o.optInt("bgLyricsStyle", bgLyricsStyle).coerceIn(0, 3),
+        bgDarken = o.optDouble("bgDarken", bgDarken.toDouble()).toFloat().coerceIn(0f, 0.9f),
+        bgBlurDp = o.optInt("bgBlurDp", bgBlurDp).coerceIn(0, 80),
+        coverShape = o.optInt("coverShape", coverShape).coerceIn(0, 3),
+        coverScale = o.optDouble("coverScale", coverScale.toDouble()).toFloat().coerceIn(0.6f, 1f),
+        controlSpacing = o.optInt("controlSpacing", controlSpacing).coerceIn(0, 32),
+        showShuffleRepeat = o.optBoolean("showShuffleRepeat", showShuffleRepeat),
+        progressStyle = o.optInt("progressStyle", progressStyle).coerceIn(0, 2),
+        fontScaleGlobal = o.optDouble("fontScaleGlobal", fontScaleGlobal.toDouble()).toFloat().coerceIn(0.8f, 1.4f),
+        fontWeightGlobal = o.optInt("fontWeightGlobal", fontWeightGlobal).coerceIn(300, 800),
+        letterSpacingEm = o.optDouble("letterSpacingEm", letterSpacingEm.toDouble()).toFloat().coerceIn(-0.02f, 0.12f),
+        animationSpeed = o.optDouble("animationSpeed", animationSpeed.toDouble()).toFloat().coerceIn(0.25f, 2.5f),
+        animationIntensity = o.optDouble("animationIntensity", animationIntensity.toDouble()).toFloat().coerceIn(0f, 1.5f),
+        libraryColumns = o.optInt("libraryColumns", libraryColumns).coerceIn(0, 4),
+        libraryDensity = o.optInt("libraryDensity", libraryDensity).coerceIn(0, 2),
+        librarySort = o.optInt("librarySort", librarySort).coerceIn(0, 3),
+        libraryCardStyle = o.optInt("libraryCardStyle", libraryCardStyle).coerceIn(0, 2),
+        showTabFolders = o.optBoolean("showTabFolders", showTabFolders),
+        showTabAlbums = o.optBoolean("showTabAlbums", showTabAlbums),
+        showTabArtists = o.optBoolean("showTabArtists", showTabArtists),
     )
 }.getOrNull()

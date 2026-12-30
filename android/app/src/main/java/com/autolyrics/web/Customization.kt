@@ -1,0 +1,350 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package com.autolyrics.web
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// ── Etapa 3: centro de personalización Panel A ─────────────────────────────
+// Categorías con buscador y vista previa. Identidad C (Glass/Neón) por
+// defecto; Editorial e Hi-Fi/Estudio cambian paleta y composición, no solo
+// el color. Todo persiste en Prefs y entra al perfil JSON.
+
+val CustomCategories = listOf(
+    "Identidad", "Tema", "Fondos", "Reproductor", "Controles",
+    "Tipografía", "Animaciones", "Biblioteca", "Letras", "Audio", "Perfiles",
+)
+
+private val CategoryKeywords = mapOf(
+    "Identidad" to "identidad editorial hifi estudio glass neon diseño",
+    "Tema" to "tema color rgb hex primario secundario acento fondo superficie tarjeta boton texto icono barra borde degradado",
+    "Fondos" to "fondo biblioteca reproductor letras imagen portada desenfoque oscurecer transparencia",
+    "Reproductor" to "reproductor portada forma tamaño diseño visualizador progreso",
+    "Controles" to "controles botones iconos tamaño forma separacion aleatorio repetir gestos",
+    "Tipografía" to "tipografia fuente letra tamaño grosor espaciado importar",
+    "Animaciones" to "animaciones velocidad intensidad reducir transiciones",
+    "Biblioteca" to "biblioteca cuadricula lista columnas densidad orden tarjetas pestañas carpetas",
+    "Letras" to "letras karaoke tamaño color modo sincronia",
+    "Audio" to "audio ecualizador dsp efectos fidelidad avanzado",
+    "Perfiles" to "perfil exportar importar json archivo restaurar licencias ffmpeg",
+)
+
+fun categoryVisible(category: String, selected: String, query: String): Boolean {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return category == selected
+    return category.lowercase().contains(q) ||
+        (CategoryKeywords[category]?.contains(q) == true)
+}
+
+@Composable
+fun CustomizationPreview(prefs: Prefs) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(prefs.gradientStart), Color(prefs.gradientEnd)),
+                ),
+            )
+            .border(1.dp, scheme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                when (prefs.identity) {
+                    0 -> "EDITORIAL"
+                    1 -> "HI-FI / ESTUDIO"
+                    else -> "GLASS / NEÓN"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.primary, fontWeight = FontWeight.Bold,
+            )
+            Text("Vista previa en vivo", style = MaterialTheme.typography.titleLarge,
+                color = scheme.onBackground, fontWeight = FontWeight.Bold)
+            Text("Así se verá tu reproductor con estos ajustes.",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(scheme.primary, scheme.tertiary))))
+                Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp))
+                    .background(scheme.surfaceVariant)) {
+                    Box(Modifier.fillMaxWidth(0.45f).height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)).background(scheme.primary))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) =
+    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+
+@Composable
+private fun Chips(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { i, name ->
+            FilterChip(selected = selected == i, onClick = { onSelect(i) },
+                label = { Text(name) })
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+                      format: (Float) -> String, onChange: (Float) -> Unit) {
+    Text("$label: ${format(value)}", style = MaterialTheme.typography.bodySmall)
+    Slider(value = value, onValueChange = onChange, valueRange = range)
+}
+
+/** Editor RGB + HEX de un rol de color del tema. */
+@Composable
+private fun ColorRoleEditor(label: String, argb: Int, onChange: (Int) -> Unit) {
+    var expanded by remember(label) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(argb))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text("#%06X".format(argb and 0xFFFFFF),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "Cerrar" else "Editar")
+        }
+    }
+    if (expanded) {
+        var r by remember(argb) { mutableStateOf(((argb shr 16) and 0xFF).toFloat()) }
+        var g by remember(argb) { mutableStateOf(((argb shr 8) and 0xFF).toFloat()) }
+        var b by remember(argb) { mutableStateOf((argb and 0xFF).toFloat()) }
+        var hex by remember(argb) { mutableStateOf("#%06X".format(argb and 0xFFFFFF)) }
+        fun apply() {
+            val v = (0xFF000000 or (r.toInt().toLong() shl 16) or
+                (g.toInt().toLong() shl 8) or b.toInt().toLong()).toInt()
+            hex = "#%06X".format(v and 0xFFFFFF)
+            onChange(v)
+        }
+        OutlinedTextField(value = hex, onValueChange = { input ->
+            hex = input
+            val clean = input.trim().removePrefix("#")
+            if (clean.length == 6) clean.toLongOrNull(16)?.let {
+                onChange((0xFF000000 or it).toInt())
+            }
+        }, label = { Text("HEX #RRGGBB") }, singleLine = true,
+            modifier = Modifier.width(180.dp))
+        SliderRow("Rojo", r, 0f..255f, { it.toInt().toString() }) { r = it; apply() }
+        SliderRow("Verde", g, 0f..255f, { it.toInt().toString() }) { g = it; apply() }
+        SliderRow("Azul", b, 0f..255f, { it.toInt().toString() }) { b = it; apply() }
+    }
+}
+
+@Composable
+fun CustomizationSections(
+    prefs: Prefs,
+    selected: String,
+    query: String,
+    onChange: (Prefs) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fontMsg by remember { mutableStateOf<String?>(null) }
+    val fontPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dest = File(context.filesDir, "custom_font.ttf")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { input.copyTo(it) }
+                    } ?: error("sin datos")
+                    dest.absolutePath
+                }.getOrNull()
+            }
+            if (path != null) { onChange(prefs.copy(importedFontPath = path)); fontMsg = "Fuente importada aplicada" }
+            else fontMsg = "No se pudo importar la fuente"
+        }
+    }
+
+    if (categoryVisible("Identidad", selected, query)) {
+        SectionTitle("Identidad visual")
+        Text("Cambia paleta, formas y composición. La C (Glass/Neón) es la elegida.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Chips(listOf("A · Editorial", "B · Hi-Fi/Estudio", "C · Glass/Neón"),
+            prefs.identity) { onChange(prefs.copy(identity = it)) }
+    }
+
+    if (categoryVisible("Tema", selected, query)) {
+        SectionTitle("Editor de tema completo")
+        SwitchRow("Usar mi tema personalizado", prefs.useCustomTheme) {
+            onChange(prefs.copy(useCustomTheme = it))
+        }
+        if (prefs.useCustomTheme) {
+            ColorRoleEditor("Principal", prefs.themePrimary) { onChange(prefs.copy(themePrimary = it)) }
+            ColorRoleEditor("Secundario", prefs.themeSecondary) { onChange(prefs.copy(themeSecondary = it)) }
+            ColorRoleEditor("Acento", prefs.themeAccent) { onChange(prefs.copy(themeAccent = it)) }
+            ColorRoleEditor("Fondo", prefs.themeBackground) { onChange(prefs.copy(themeBackground = it)) }
+            ColorRoleEditor("Superficies", prefs.themeSurface) { onChange(prefs.copy(themeSurface = it)) }
+            ColorRoleEditor("Tarjetas", prefs.themeCard) { onChange(prefs.copy(themeCard = it)) }
+            ColorRoleEditor("Botones", prefs.themeButton) { onChange(prefs.copy(themeButton = it)) }
+            ColorRoleEditor("Texto", prefs.themeText) { onChange(prefs.copy(themeText = it)) }
+            ColorRoleEditor("Iconos", prefs.themeIcon) { onChange(prefs.copy(themeIcon = it)) }
+            ColorRoleEditor("Barras", prefs.themeBar) { onChange(prefs.copy(themeBar = it)) }
+            ColorRoleEditor("Bordes", prefs.themeBorder) { onChange(prefs.copy(themeBorder = it)) }
+        }
+        SectionTitle("Degradado propio")
+        ColorRoleEditor("Inicio del degradado", prefs.gradientStart) {
+            onChange(prefs.copy(gradientStart = it))
+        }
+        ColorRoleEditor("Fin del degradado", prefs.gradientEnd) {
+            onChange(prefs.copy(gradientEnd = it))
+        }
+    }
+
+    if (categoryVisible("Fondos", selected, query)) {
+        SectionTitle("Fondo de la biblioteca")
+        Chips(listOf("Identidad", "Sólido", "Degradado propio", "AMOLED"),
+            prefs.bgLibraryStyle) { onChange(prefs.copy(bgLibraryStyle = it)) }
+        SectionTitle("Fondo de las letras")
+        Chips(listOf("Identidad", "Sólido", "Degradado propio", "AMOLED"),
+            prefs.bgLyricsStyle) { onChange(prefs.copy(bgLyricsStyle = it)) }
+        SliderRow("Oscurecimiento sobre imagen/portada", prefs.bgDarken, 0f..0.9f,
+            { "${(it * 100).toInt()}%" }) { onChange(prefs.copy(bgDarken = it)) }
+        SliderRow("Desenfoque de portada de fondo", prefs.bgBlurDp.toFloat(), 0f..80f,
+            { "${it.toInt()} dp" }) { onChange(prefs.copy(bgBlurDp = it.toInt())) }
+    }
+
+    if (categoryVisible("Reproductor", selected, query)) {
+        SectionTitle("Forma de la portada")
+        Chips(listOf("Redondeada", "Círculo", "Cuadrada", "Muy redonda"),
+            prefs.coverShape) {
+            onChange(prefs.copy(coverShape = it, roundCover = it == 1))
+        }
+        SliderRow("Tamaño de la portada", prefs.coverScale, 0.6f..1f,
+            { "${(it * 100).toInt()}%" }) { onChange(prefs.copy(coverScale = it)) }
+        SectionTitle("Barra de progreso")
+        Chips(listOf("Normal", "Color acento", "Fina"), prefs.progressStyle) {
+            onChange(prefs.copy(progressStyle = it))
+        }
+        SwitchRow("Mostrar visualizador en el reproductor", prefs.visualizerEnabled) {
+            onChange(prefs.copy(visualizerEnabled = it))
+        }
+    }
+
+    if (categoryVisible("Controles", selected, query)) {
+        SliderRow("Separación entre controles", prefs.controlSpacing.toFloat(), 0f..32f,
+            { "${it.toInt()} dp" }) { onChange(prefs.copy(controlSpacing = it.toInt())) }
+        SwitchRow("Mostrar aleatorio y repetir", prefs.showShuffleRepeat) {
+            onChange(prefs.copy(showShuffleRepeat = it))
+        }
+    }
+
+    if (categoryVisible("Tipografía", selected, query)) {
+        SliderRow("Tamaño general del texto", prefs.fontScaleGlobal, 0.8f..1.4f,
+            { "${(it * 100).toInt()}%" }) { onChange(prefs.copy(fontScaleGlobal = it)) }
+        SliderRow("Grosor general", prefs.fontWeightGlobal.toFloat(), 300f..800f,
+            { it.toInt().toString() }) { onChange(prefs.copy(fontWeightGlobal = it.toInt())) }
+        SliderRow("Espaciado entre letras", prefs.letterSpacingEm, -0.02f..0.12f,
+            { "%.2f em".format(it) }) { onChange(prefs.copy(letterSpacingEm = it)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { fontPicker.launch("*/*") }) {
+                Text("Importar fuente (.ttf/.otf)")
+            }
+            if (prefs.importedFontPath.isNotBlank()) {
+                TextButton(onClick = { onChange(prefs.copy(importedFontPath = "")) }) {
+                    Text("Quitar fuente importada")
+                }
+            }
+        }
+        fontMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary) }
+    }
+
+    if (categoryVisible("Animaciones", selected, query)) {
+        SliderRow("Velocidad de animaciones", prefs.animationSpeed, 0.25f..2.5f,
+            { "%.2fx".format(it) }) { onChange(prefs.copy(animationSpeed = it)) }
+        SliderRow("Intensidad de animaciones", prefs.animationIntensity, 0f..1.5f,
+            { "${(it * 100).toInt()}%" }) { onChange(prefs.copy(animationIntensity = it)) }
+        Text("Reducir o desactivar: chips de Animaciones abajo en esta categoría.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    if (categoryVisible("Biblioteca", selected, query)) {
+        SectionTitle("Biblioteca A · cuadrícula viva")
+        SectionTitle("Columnas")
+        Chips(listOf("Adaptativo", "2", "3", "4"),
+            when (prefs.libraryColumns) { 2 -> 1; 3 -> 2; 4 -> 3; else -> 0 }) {
+            onChange(prefs.copy(libraryColumns = listOf(0, 2, 3, 4)[it], libraryGrid = true))
+        }
+        SectionTitle("Densidad")
+        Chips(listOf("Compacta", "Normal", "Amplia"), prefs.libraryDensity) {
+            onChange(prefs.copy(libraryDensity = it))
+        }
+        SectionTitle("Ordenar canciones por")
+        Chips(listOf("Título", "Artista", "Álbum", "Duración"), prefs.librarySort) {
+            onChange(prefs.copy(librarySort = it))
+        }
+        SectionTitle("Estilo de tarjeta")
+        Chips(listOf("Cristal", "Plana", "Borde neón"), prefs.libraryCardStyle) {
+            onChange(prefs.copy(libraryCardStyle = it))
+        }
+        SectionTitle("Pestañas visibles")
+        SwitchRow("Carpetas", prefs.showTabFolders) { onChange(prefs.copy(showTabFolders = it)) }
+        SwitchRow("Álbumes", prefs.showTabAlbums) { onChange(prefs.copy(showTabAlbums = it)) }
+        SwitchRow("Artistas", prefs.showTabArtists) { onChange(prefs.copy(showTabArtists = it)) }
+    }
+}

@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -142,20 +143,61 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
     val seed = if (prefs.customColorEnabled) Color(prefs.customColorArgb) else SeedColors[prefs.seedIndex.coerceIn(0, SeedColors.lastIndex)]
-    val baseScheme = when {
-        prefs.customColorEnabled && dark -> darkColorScheme(primary = seed)
-        prefs.customColorEnabled -> lightColorScheme(primary = seed)
-        prefs.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme(primary = seed)
-        else -> lightColorScheme(primary = seed)
+    // Etapa 3: identidades con paleta propia (C Glass/Neón por defecto).
+    val identityScheme = when (prefs.identity) {
+        0 -> if (dark) darkColorScheme(
+            primary = Color(0xFFE8DCC8), secondary = Color(0xFFC9A86A),
+            tertiary = Color(0xFF9C6644), background = Color(0xFF171310),
+            surface = Color(0xFF221C17), surfaceVariant = Color(0xFF2E2620),
+            onBackground = Color(0xFFF3EAD9), onSurface = Color(0xFFF3EAD9),
+            outline = Color(0xFF6B5B49),
+        ) else lightColorScheme(
+            primary = Color(0xFF7A4A21), secondary = Color(0xFF9C6644),
+            tertiary = Color(0xFF606C38), background = Color(0xFFF7F0E3),
+            surface = Color(0xFFFFFBF2), surfaceVariant = Color(0xFFEEE2CC),
+            onBackground = Color(0xFF241A10), onSurface = Color(0xFF241A10),
+            outline = Color(0xFFB09A7A),
+        )
+        1 -> darkColorScheme(
+            primary = Color(0xFFFFB300), secondary = Color(0xFF8D9EAE),
+            tertiary = Color(0xFFFF5722), background = Color(0xFF0D0F12),
+            surface = Color(0xFF161A1F), surfaceVariant = Color(0xFF21272F),
+            onBackground = Color(0xFFE8EDF2), onSurface = Color(0xFFE8EDF2),
+            outline = Color(0xFF45525F),
+        )
+        else -> darkColorScheme(
+            primary = Color(0xFFB388FF), secondary = Color(0xFF7C4DFF),
+            tertiary = Color(0xFF00E5FF), background = Color(0xFF120826),
+            surface = Color(0xFF1E1238), surfaceVariant = Color(0xFF28194A),
+            onBackground = Color(0xFFF5F0FF), onSurface = Color(0xFFF5F0FF),
+            onSurfaceVariant = Color(0xFFC9B8E8), outline = Color(0xFF4A3670),
+        )
     }
-    // AMOLED: negro puro de fondo para pantallas OLED, acentos intactos.
+    val baseScheme = when {
+        prefs.useCustomTheme -> identityScheme.copy(
+            primary = Color(prefs.themePrimary),
+            secondary = Color(prefs.themeSecondary),
+            tertiary = Color(prefs.themeAccent),
+            background = Color(prefs.themeBackground),
+            surface = Color(prefs.themeSurface),
+            surfaceVariant = Color(prefs.themeCard),
+            onBackground = Color(prefs.themeText),
+            onSurface = Color(prefs.themeText),
+            onSurfaceVariant = Color(prefs.themeIcon),
+            outline = Color(prefs.themeBorder),
+            outlineVariant = Color(prefs.themeBorder),
+        )
+        prefs.customColorEnabled -> identityScheme.copy(primary = seed)
+        prefs.dynamicColor && prefs.identity == 0 &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        else -> identityScheme
+    }
     val colorScheme = if (prefs.themeMode == ThemeMode.AMOLED) {
         baseScheme.copy(
-            background = androidx.compose.ui.graphics.Color.Black,
-            surface = androidx.compose.ui.graphics.Color.Black,
-            surfaceVariant = androidx.compose.ui.graphics.Color(0xFF141414),
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceVariant = Color(0xFF141414),
         )
     } else baseScheme
     val schemeWithAlpha = colorScheme.copy(
@@ -163,22 +205,38 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         surface = if (prefs.themeMode == ThemeMode.AMOLED) colorScheme.surface
             else colorScheme.surface.copy(alpha = prefs.surfaceAlpha.coerceIn(0.4f, 1f)),
     )
-    val fontFamily = when (prefs.fontStyle) {
+    val importedFamily = remember(prefs.importedFontPath) {
+        if (prefs.importedFontPath.isBlank()) null else runCatching {
+            val f = java.io.File(prefs.importedFontPath)
+            if (f.exists()) androidx.compose.ui.text.font.FontFamily(
+                androidx.compose.ui.text.font.Font(f),
+            ) else null
+        }.getOrNull()
+    }
+    val fontFamily = importedFamily ?: when (prefs.fontStyle) {
         1 -> androidx.compose.ui.text.font.FontFamily.Serif
         2 -> androidx.compose.ui.text.font.FontFamily.Monospace
         3 -> androidx.compose.ui.text.font.FontFamily.Cursive
         else -> androidx.compose.ui.text.font.FontFamily.Default
     }
     val baseTypography = androidx.compose.material3.Typography()
+    fun styled(t: androidx.compose.ui.text.TextStyle) = t.copy(
+        fontFamily = fontFamily,
+        fontSize = t.fontSize * prefs.fontScaleGlobal.coerceIn(0.8f, 1.4f),
+        fontWeight = androidx.compose.ui.text.font.FontWeight(
+            prefs.fontWeightGlobal.coerceIn(300, 800),
+        ),
+        letterSpacing = prefs.letterSpacingEm.coerceIn(-0.02f, 0.12f).sp,
+    )
     val typography = baseTypography.copy(
-        displayLarge = baseTypography.displayLarge.copy(fontFamily = fontFamily),
-        headlineSmall = baseTypography.headlineSmall.copy(fontFamily = fontFamily),
-        titleLarge = baseTypography.titleLarge.copy(fontFamily = fontFamily),
-        titleSmall = baseTypography.titleSmall.copy(fontFamily = fontFamily),
-        bodyLarge = baseTypography.bodyLarge.copy(fontFamily = fontFamily),
-        bodyMedium = baseTypography.bodyMedium.copy(fontFamily = fontFamily),
-        bodySmall = baseTypography.bodySmall.copy(fontFamily = fontFamily),
-        labelMedium = baseTypography.labelMedium.copy(fontFamily = fontFamily),
+        displayLarge = styled(baseTypography.displayLarge),
+        headlineSmall = styled(baseTypography.headlineSmall),
+        titleLarge = styled(baseTypography.titleLarge),
+        titleSmall = styled(baseTypography.titleSmall),
+        bodyLarge = styled(baseTypography.bodyLarge),
+        bodyMedium = styled(baseTypography.bodyMedium),
+        bodySmall = styled(baseTypography.bodySmall),
+        labelMedium = styled(baseTypography.labelMedium),
     )
     val corner = when (prefs.cornerStyle) { 0 -> 0.dp; 2 -> 28.dp; else -> 12.dp }
     val buttonCorner = when (prefs.buttonShape) { 1 -> 50.dp; 2 -> 4.dp; else -> 20.dp }
@@ -702,19 +760,19 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                         icon = { Icon(Icons.Filled.LibraryMusic, contentDescription = null) },
                         label = { Text(Tab.SONGS.label) },
                     )
-                    NavigationBarItem(
+                    if (prefs.showTabFolders) NavigationBarItem(
                         selected = tab == Tab.FOLDERS,
                         onClick = { tab = Tab.FOLDERS; groupFilter = null },
                         icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
                         label = { Text(Tab.FOLDERS.label) },
                     )
-                    NavigationBarItem(
+                    if (prefs.showTabAlbums) NavigationBarItem(
                         selected = tab == Tab.ALBUMS,
                         onClick = { tab = Tab.ALBUMS; groupFilter = null },
                         icon = { Icon(Icons.Filled.Album, contentDescription = null) },
                         label = { Text(Tab.ALBUMS.label) },
                     )
-                    NavigationBarItem(
+                    if (prefs.showTabArtists) NavigationBarItem(
                         selected = tab == Tab.ARTISTS,
                         onClick = { tab = Tab.ARTISTS; groupFilter = null },
                         icon = { Icon(Icons.Filled.Person, contentDescription = null) },
@@ -724,7 +782,20 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             }
         },
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+        Column(modifier = Modifier.padding(padding).fillMaxSize()
+            .background(
+                when (prefs.bgLibraryStyle) {
+                    1 -> androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background))
+                    2 -> androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color(prefs.gradientStart), Color(prefs.gradientEnd)))
+                    3 -> androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Black, Color.Black))
+                    else -> androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            MaterialTheme.colorScheme.background))
+                },
+            )) {
             if (!hasPermission) {
                 PermissionRequest(onRequest = {
                     val perms = mutableListOf(audioPermission)
@@ -753,10 +824,21 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                             EmptyMessage("No se encontraron canciones en el almacenamiento interno.")
                         } else {
                             SongList(
-                                songs = filtered,
+                                songs = when (prefs.librarySort) {
+                                    1 -> filtered.sortedBy { it.artist.lowercase() }
+                                    2 -> filtered.sortedBy { it.album.lowercase() }
+                                    3 -> filtered.sortedByDescending { it.durationMs }
+                                    else -> filtered.sortedBy { it.title.lowercase() }
+                                },
                                 currentSong = currentSong,
                                 prefs = prefs,
-                                onClick = { index -> playQueue(filtered, index) },
+                                onClick = { index -> playQueue(
+                                    when (prefs.librarySort) {
+                                        1 -> filtered.sortedBy { it.artist.lowercase() }
+                                        2 -> filtered.sortedBy { it.album.lowercase() }
+                                        3 -> filtered.sortedByDescending { it.durationMs }
+                                        else -> filtered.sortedBy { it.title.lowercase() }
+                                    }, index) },
                             )
                         }
                     }
@@ -867,17 +949,38 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, round: Boolean = false) {
 private fun SongList(songs: List<Song>, currentSong: Song?, prefs: Prefs, onClick: (Int) -> Unit) {
     val coverDp = when (prefs.libraryCoverSize) { 0 -> 40.dp; 2 -> 72.dp; else -> 52.dp }
     if (prefs.libraryGrid) {
+        val gap = when (prefs.libraryDensity) { 0 -> 6.dp; 2 -> 18.dp; else -> 12.dp }
         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(
-                minSize = when (prefs.libraryCoverSize) { 0 -> 96.dp; 2 -> 160.dp; else -> 128.dp },
-            ),
-            modifier = Modifier.fillMaxSize().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            columns = if (prefs.libraryColumns in 2..4) {
+                androidx.compose.foundation.lazy.grid.GridCells.Fixed(prefs.libraryColumns)
+            } else {
+                androidx.compose.foundation.lazy.grid.GridCells.Adaptive(
+                    minSize = when (prefs.libraryCoverSize) { 0 -> 96.dp; 2 -> 160.dp; else -> 128.dp },
+                )
+            },
+            modifier = Modifier.fillMaxSize().padding(gap),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             items(songs.size, key = { songs[it].id }) { index ->
                 val song = songs[index]
-                Column(modifier = Modifier.clickable { onClick(index) }) {
+                Column(modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            when (prefs.libraryCardStyle) {
+                                1 -> Color.Transparent
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = 0.55f)
+                            },
+                        )
+                        .then(
+                            if (prefs.libraryCardStyle == 2) Modifier.border(
+                                1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                RoundedCornerShape(16.dp),
+                            ) else Modifier,
+                        )
+                        .clickable { onClick(index) }
+                        .padding(if (prefs.libraryCardStyle == 1) 0.dp else 8.dp)) {
                     Artwork(song, Modifier.fillMaxWidth().aspectRatio(1f))
                     Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontWeight = if (song.id == currentSong?.id) FontWeight.Bold else null,

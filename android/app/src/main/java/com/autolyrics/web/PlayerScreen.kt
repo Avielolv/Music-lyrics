@@ -163,8 +163,8 @@ fun PlayerScreen(
                         else -> Modifier.background(
                             Brush.verticalGradient(
                                 listOf(
-                                    scheme.primary.copy(alpha = 0.28f),
-                                    scheme.background,
+                                    Color(prefs.gradientStart),
+                                    Color(prefs.gradientEnd),
                                     scheme.background,
                                 ),
                             ),
@@ -200,16 +200,16 @@ fun PlayerScreen(
                 if (bgBitmap != null) {
                     Image(bgBitmap.asImageBitmap(), contentDescription = null,
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = 0.55f)))
+                    Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = prefs.bgDarken.coerceIn(0f, 0.9f))))
                 }
             }
             if (prefs.backgroundStyle == 3) {
                 // Portada difuminada de fondo (blur real de Compose)
                 Artwork(
                     song,
-                    Modifier.fillMaxSize().blur(48.dp),
+                    Modifier.fillMaxSize().blur(prefs.bgBlurDp.coerceIn(0, 80).dp),
                 )
-                Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = 0.55f)))
+                Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = prefs.bgDarken.coerceIn(0f, 0.9f))))
             }
         Column(
             modifier = Modifier.padding(padding).fillMaxSize()
@@ -265,21 +265,31 @@ fun PlayerScreen(
                             targetValue = when {
                                 prefs.animationMode == 2 -> 1f
                                 isPlaying -> 1f
-                                prefs.animationMode == 1 -> 0.99f
-                                else -> 0.96f
+                                prefs.animationMode == 1 -> 1f - 0.01f * prefs.animationIntensity
+                                else -> 1f - 0.04f * prefs.animationIntensity.coerceIn(0f, 1.5f)
                             },
+                            animationSpec = androidx.compose.animation.core.tween(
+                                durationMillis = (400 / prefs.animationSpeed.coerceIn(0.25f, 2.5f)).toInt(),
+                            ),
                             label = "portada-escala",
                         )
                         Artwork(
                             song,
-                            Modifier.fillMaxWidth(when (prefs.playerLayout) { 1 -> 0.55f; 2 -> 0.75f; else -> 0.92f }).aspectRatio(1f)
+                            Modifier.fillMaxWidth(
+                                (when (prefs.playerLayout) { 1 -> 0.55f; 2 -> 0.75f; else -> 0.92f }) *
+                                    prefs.coverScale.coerceIn(0.6f, 1f),
+                            ).aspectRatio(1f)
                                 .scale(coverScale)
                                 .shadow(
                                     elevation = 24.dp,
-                                    shape = if (prefs.roundCover) CircleShape
-                                    else RoundedCornerShape(24.dp),
+                                    shape = when (prefs.coverShape) {
+                                        1 -> CircleShape
+                                        2 -> RoundedCornerShape(4.dp)
+                                        3 -> RoundedCornerShape(48.dp)
+                                        else -> RoundedCornerShape(24.dp)
+                                    },
                                 ),
-                            round = prefs.roundCover,
+                            round = prefs.coverShape == 1 || prefs.roundCover,
                         )
                     }
                 }
@@ -345,7 +355,12 @@ fun PlayerScreen(
                     scrubbing?.let { onSeek((it * durationMs).toLong()) }
                     scrubbing = null
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (prefs.progressStyle == 2) Modifier.height(20.dp) else Modifier),
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = if (prefs.progressStyle == 1) scheme.tertiary else scheme.primary,
+                    activeTrackColor = if (prefs.progressStyle == 1) scheme.tertiary else scheme.primary,
+                ),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatDuration(positionMs), style = MaterialTheme.typography.bodySmall)
@@ -353,11 +368,12 @@ fun PlayerScreen(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = prefs.controlSpacing.coerceIn(0, 32).dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onToggleShuffle) {
+                if (prefs.showShuffleRepeat) IconButton(onClick = onToggleShuffle) {
                     Icon(
                         Icons.Filled.Shuffle,
                         contentDescription = "Aleatorio",
@@ -407,7 +423,7 @@ fun PlayerScreen(
                         modifier = Modifier.size(36.dp),
                     )
                 }
-                IconButton(onClick = onCycleRepeat) {
+                if (prefs.showShuffleRepeat) IconButton(onClick = onCycleRepeat) {
                     Icon(
                         if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne
                         else Icons.Filled.Repeat,
@@ -835,14 +851,35 @@ fun SettingsDialog(
             }
         }
     }
+    var panelQuery by remember { mutableStateOf("") }
+    var panelCategory by remember { mutableStateOf("Identidad") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Personalización") },
+        title = { Text("Centro de personalización") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                CustomizationPreview(prefs)
+                OutlinedTextField(
+                    value = panelQuery, onValueChange = { panelQuery = it },
+                    label = { Text("Buscar ajustes…") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CustomCategories.forEach { cat ->
+                        FilterChip(
+                            selected = panelCategory == cat && panelQuery.isBlank(),
+                            onClick = { panelCategory = cat; panelQuery = "" },
+                            label = { Text(cat) },
+                        )
+                    }
+                }
+                CustomizationSections(prefs, panelCategory, panelQuery, onChange)
+                if (categoryVisible("Tema", panelCategory, panelQuery)) {
                 Text("Tema", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -902,6 +939,8 @@ fun SettingsDialog(
                     }
                 }
 
+                } // fin Tema
+                if (categoryVisible("Letras", panelCategory, panelQuery)) {
                 Text(
                     "Tamaño general de las letras: ${(prefs.lyricsFontScale * 100).toInt()}% " +
                         "(modo, tamaños y colores: botón Aa en las letras)",
@@ -913,6 +952,8 @@ fun SettingsDialog(
                     valueRange = 0.5f..2.2f,
                 )
 
+                } // fin Letras
+                if (categoryVisible("Biblioteca", panelCategory, panelQuery)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -944,6 +985,8 @@ fun SettingsDialog(
                     )
                 }
 
+                } // fin Biblioteca
+                if (categoryVisible("Controles", panelCategory, panelQuery)) {
                 Text("Forma de botones", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Píldora", "Redondos", "Cuadrados").forEachIndexed { i, name ->
@@ -954,6 +997,8 @@ fun SettingsDialog(
                         )
                     }
                 }
+                } // fin Controles
+                if (categoryVisible("Tipografía", panelCategory, panelQuery)) {
                 Text("Tipografía", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Sistema", "Serif", "Mono", "Cursiva").forEachIndexed { i, name ->
@@ -964,6 +1009,8 @@ fun SettingsDialog(
                         )
                     }
                 }
+                } // fin Tipografía
+                if (categoryVisible("Controles", panelCategory, panelQuery)) {
                 Text("Esquinas de la interfaz", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Rectas", "Suaves", "Muy redondas").forEachIndexed { i, name ->
@@ -976,6 +1023,8 @@ fun SettingsDialog(
                 }
 
 
+                } // fin Controles
+                if (categoryVisible("Tema", panelCategory, panelQuery)) {
                 // ---- Fase 2: personalización extrema ----
                 Text("Color personalizado", style = MaterialTheme.typography.titleSmall)
                 Row(modifier = Modifier.fillMaxWidth(),
@@ -1018,6 +1067,8 @@ fun SettingsDialog(
                     Slider(value = b, onValueChange = { b = it }, onValueChangeFinished = { applyRgb() }, valueRange = 0f..255f)
                 }
 
+                } // fin Tema
+                if (categoryVisible("Fondos", panelCategory, panelQuery)) {
                 Text("Fondo del reproductor", style = MaterialTheme.typography.titleSmall)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Degradado", "Sólido", "AMOLED", "Portada difuminada", "Imagen propia").forEachIndexed { i, name ->
@@ -1035,6 +1086,8 @@ fun SettingsDialog(
                     onValueChange = { onChange(prefs.copy(surfaceAlpha = it)) },
                     valueRange = 0.4f..1f)
 
+                } // fin Fondos
+                if (categoryVisible("Reproductor", panelCategory, panelQuery)) {
                 Text("Tamaño de controles", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Compacto", "Normal", "Grande").forEachIndexed { i, name ->
@@ -1051,6 +1104,8 @@ fun SettingsDialog(
                             label = { Text(name) })
                     }
                 }
+                } // fin Reproductor
+                if (categoryVisible("Animaciones", panelCategory, panelQuery)) {
                 Text("Animaciones", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Activadas", "Reducidas", "Desactivadas").forEachIndexed { i, name ->
@@ -1074,6 +1129,8 @@ fun SettingsDialog(
                         onCheckedChange = { onChange(prefs.copy(doubleTapGesture = it)) })
                 }
 
+                } // fin Animaciones
+                if (categoryVisible("Biblioteca", panelCategory, panelQuery)) {
                 Text("Biblioteca", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !prefs.libraryGrid,
@@ -1091,6 +1148,8 @@ fun SettingsDialog(
                     }
                 }
 
+                } // fin Biblioteca
+                if (categoryVisible("Perfiles", panelCategory, panelQuery)) {
                 Text("Perfil de personalización (JSON)", style = MaterialTheme.typography.titleSmall)
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1122,6 +1181,8 @@ fun SettingsDialog(
                         color = MaterialTheme.colorScheme.primary)
                 }
 
+                } // fin Perfiles
+                if (categoryVisible("Audio", panelCategory, panelQuery)) {
                 TextButton(onClick = { showFolders = true }) {
                     Text("Carpetas de música: elegir cuáles usar y cuáles apartar")
                 }
@@ -1134,6 +1195,7 @@ fun SettingsDialog(
                 TextButton(onClick = { showLicenses = true }) {
                     Text("Motor FFmpeg y licencias")
                 }
+                } // fin Audio
             }
         },
         confirmButton = {
