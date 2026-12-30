@@ -123,9 +123,21 @@ fun loadArtwork(context: Context, song: Song, sizePx: Int = 512): Bitmap? {
 
 data class LyricLine(val timeMs: Long, val text: String)
 
+enum class LyricsSource(val label: String) {
+    LOCAL("Archivo .lrc local"),
+    EMBEDDED("Incrustadas en la canción"),
+    LRCLIB("LRCLIB"),
+}
+
 sealed interface LyricsResult {
-    data class Synced(val lines: List<LyricLine>) : LyricsResult
-    data class Plain(val text: String) : LyricsResult
+    data class Synced(
+        val lines: List<LyricLine>,
+        val source: LyricsSource = LyricsSource.LRCLIB,
+    ) : LyricsResult
+    data class Plain(
+        val text: String,
+        val source: LyricsSource = LyricsSource.LRCLIB,
+    ) : LyricsResult
     data object NotFound : LyricsResult
     data object Instrumental : LyricsResult
 }
@@ -175,18 +187,47 @@ private fun lyricsFromJson(obj: JSONObject): LyricsResult? {
     return null
 }
 
-suspend fun fetchLyrics(song: Song): LyricsResult = withContext(Dispatchers.IO) {
-    // Archivo .lrc junto a la canción, si existe
+/**
+ * Orden de búsqueda de letras (Fase 6):
+ * 1) archivo .lrc junto a la canción, 2) letras incrustadas en el
+ * archivo (SYLT/LRC con marcas, o texto plano USLT/Vorbis/©lyr),
+ * 3) LRCLIB. Así no se depende solo de LRCLIB.
+ */
+suspend fun fetchLyrics(context: Context, song: Song): LyricsResult =
+    withContext(Dispatchers.IO) {
+    // 1) Archivo .lrc junto a la canción, si existe
     if (song.path.isNotBlank()) {
         val lrcFile = File(song.path.substringBeforeLast('.') + ".lrc")
         try {
             if (lrcFile.canRead()) {
-                val lines = parseLrc(lrcFile.readText())
-                if (lines.isNotEmpty()) return@withContext LyricsResult.Synced(lines)
+                val text = lrcFile.readText()
+                val lines = parseLrc(text)
+                if (lines.isNotEmpty()) {
+                    return@withContext LyricsResult.Synced(lines, LyricsSource.LOCAL)
+                }
+                if (text.isNotBlank()) {
+                    return@withContext LyricsResult.Plain(text.trim(), LyricsSource.LOCAL)
+                }
             }
         } catch (_: Exception) {
         }
     }
+    // 2) Letras incrustadas en el propio archivo
+    val embedded = readEmbeddedTags(context, song)
+    if (embedded.syncedLyrics.isNotEmpty()) {
+        return@withContext LyricsResult.Synced(
+            embedded.syncedLyrics, LyricsSource.EMBEDDED,
+        )
+    }
+    embedded.plainLyrics?.takeIf { it.isNotBlank() }?.let { text ->
+        val lines = parseLrc(text)
+        return@withContext if (lines.isNotEmpty()) {
+            LyricsResult.Synced(lines, LyricsSource.EMBEDDED)
+        } else {
+            LyricsResult.Plain(text.trim(), LyricsSource.EMBEDDED)
+        }
+    }
+    // 3) LRCLIB
     fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     val durationSec = (song.durationMs / 1000).toInt()
     val getUrl = "https://lrclib.net/api/get?artist_name=${enc(song.artist)}" +
@@ -274,6 +315,14 @@ data class Prefs(
     val dspCompressor: Int = 0, // 0..100
     val dspLimiter: Boolean = true,
     val dspNormalize: Boolean = false,
+    // Fase 6: funciones avanzadas
+    val crossfadeSec: Int = 0, // 0 = sin fundido entre canciones, máx 12
+    val replayGainMode: Int = 0, // 0 apagado, 1 por canción, 2 por álbum
+    val fadeMs: Int = 300, // fundido al reproducir/pausar, 0 = directo
+    val playbackSpeed: Float = 1.0f,
+    val lyricsOffsetMs: Int = 0, // ajuste fino de sincronía de letras
+    val visualizerEnabled: Boolean = true,
+    val resumeEnabled: Boolean = true,
 )
 
 fun Prefs.isFolderUsed(folder: String): Boolean =
@@ -328,6 +377,13 @@ class PrefsStore(context: Context) {
         dspCompressor = sp.getInt("dspCompressor", 0),
         dspLimiter = sp.getBoolean("dspLimiter", true),
         dspNormalize = sp.getBoolean("dspNormalize", false),
+        crossfadeSec = sp.getInt("crossfadeSec", 0).coerceIn(0, 12),
+        replayGainMode = sp.getInt("replayGainMode", 0).coerceIn(0, 2),
+        fadeMs = sp.getInt("fadeMs", 300).coerceIn(0, 2000),
+        playbackSpeed = sp.getFloat("playbackSpeed", 1.0f).coerceIn(0.5f, 2.0f),
+        lyricsOffsetMs = sp.getInt("lyricsOffsetMs", 0).coerceIn(-5000, 5000),
+        visualizerEnabled = sp.getBoolean("visualizerEnabled", true),
+        resumeEnabled = sp.getBoolean("resumeEnabled", true),
     )
 
     fun save(prefs: Prefs) {
@@ -373,7 +429,30 @@ class PrefsStore(context: Context) {
             .putInt("dspCompressor", prefs.dspCompressor)
             .putBoolean("dspLimiter", prefs.dspLimiter)
             .putBoolean("dspNormalize", prefs.dspNormalize)
+            .putInt("crossfadeSec", prefs.crossfadeSec)
+            .putInt("replayGainMode", prefs.replayGainMode)
+            .putInt("fadeMs", prefs.fadeMs)
+            .putFloat("playbackSpeed", prefs.playbackSpeed)
+            .putInt("lyricsOffsetMs", prefs.lyricsOffsetMs)
+            .putBoolean("visualizerEnabled", prefs.visualizerEnabled)
+            .putBoolean("resumeEnabled", prefs.resumeEnabled)
             .apply()
+    }
+
+    // Reanudación (Fase 6): última cola, canción y posición.
+    fun saveResume(queueIds: List<Long>, index: Int, positionMs: Long) {
+        sp.edit()
+            .putString("resumeQueue", queueIds.joinToString(","))
+            .putInt("resumeIndex", index)
+            .putLong("resumePositionMs", positionMs)
+            .apply()
+    }
+
+    fun loadResume(): Triple<List<Long>, Int, Long>? {
+        val ids = sp.getString("resumeQueue", "")
+            ?.split(",")?.mapNotNull { it.toLongOrNull() }.orEmpty()
+        if (ids.isEmpty()) return null
+        return Triple(ids, sp.getInt("resumeIndex", 0), sp.getLong("resumePositionMs", 0L))
     }
 }
 
