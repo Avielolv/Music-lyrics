@@ -36,10 +36,17 @@ identidad propia; no se copia la interfaz ni el motor propietario de Poweramp.
    toque), biblioteca lista/cuadrícula con tamaño de portada, perfiles
    JSON exportables/importables por portapapeles. Pendiente: fondo con
    imagen propia del usuario y exportar a archivo vía SAF.
-3. **DSP propio en C++ (JNI)**: AudioProcessor de Media3 con biquads:
-   EQ gráfico y paramétrico reales, preamp, bass/treble, compresor,
-   limitador, stereo width, crossfeed, balance, normalización,
-   anti-clipping. Sustituye audiofx solo cuando compile y se pruebe.
+3. **DSP propio en C++ (JNI) (hecha, 2026-12-29, falta prueba en
+   teléfono)**: `dsp_engine.cpp` con cadena PCM float: preamp, EQ
+   gráfico y paramétrico reales (biquads peaking RBJ), shelves
+   graves/agudos, balance, stereo width mid/side, crossfeed,
+   compresor suave, normalización RMS lenta, limitador anti-clipping
+   con techo tanh. Integrado como AudioProcessor de Media3
+   (`DspAudioProcessor`), interruptor "Motor DSP propio" en el
+   ecualizador; apagado = bypass y vuelve audiofx, encendido apaga
+   los efectos del sistema para no duplicar. Pendiente: FIR,
+   perfiles por salida (fase 5) y verificar latencia/sonido en el
+   Redmi antes de darlo por bueno.
 4. **FFmpeg real**: recompilar LGPL sin libzmq o incluirla; renderer
    Media3 o decodificación PCM propia para formatos que Android no abre
    (FLAC/ALAC/APE/WavPack/TTA/DSD según prueba real, sin prometer antes).
