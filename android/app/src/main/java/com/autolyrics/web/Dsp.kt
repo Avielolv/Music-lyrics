@@ -62,12 +62,16 @@ object DspNative {
         }
         nativeSetParams(
             enabled = prefs.dspEnabled && prefs.eqEnabled,
-            preampDb = prefs.dspPreampMb / 100f + prefs.loudnessMb / 100f,
+            // Loudness heredado suma al preamp, pero acotado: sin tope
+            // llegaba a +15 dB y saturaba la cadena.
+            preampDb = (prefs.dspPreampMb / 100f + prefs.loudnessMb / 100f)
+                .coerceIn(-12f, 6f),
             eqFreqs = freqs,
             eqGainsDb = gains,
             eqQs = qs,
             // El bass boost clásico también alimenta el shelf de graves.
-            bassDb = prefs.dspBassMb / 100f + prefs.bassBoost / 1000f * 9f,
+            bassDb = (prefs.dspBassMb / 100f + prefs.bassBoost / 1000f * 9f)
+                .coerceIn(-12f, 9f),
             trebleDb = prefs.dspTrebleMb / 100f,
             balance = prefs.dspBalance / 100f,
             width = prefs.dspWidth / 100f,
