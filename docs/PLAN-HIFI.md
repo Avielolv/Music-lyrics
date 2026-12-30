@@ -124,3 +124,17 @@ frames MPEG.
   siguiente; compilado no es probado.
 - Licencias: solo LGPL/permisivas; la variante FFmpeg full nonfree nunca
   entra en la app.
+
+8. **Cierre (Fase 8, hecha en código, 2026-12-29, falta prueba en
+   teléfono)**: crossfade con solape real de dos reproductores
+   (curva coseno/seno de potencia constante, entrega al principal ya
+   avanzada la siguiente; con aleatorio/repetir-una/formatos FFmpeg o
+   en segundo plano cae al fundido de volumen de la Fase 6; durante
+   el solape la siguiente entra sin DSP porque el motor nativo es
+   único); filtro FIR paso bajo de fase lineal opcional en el DSP
+   (63 coeficientes, ventana de Hamming, corte 8–20 kHz, apagado por
+   defecto); versión 3.0 (versionCode 3) y README final con los 8
+   objetivos y límites. Con esto los 8 objetivos quedan cubiertos en
+   código; pendientes solo de prueba en dispositivo: Android Auto en
+   coche, formatos FFmpeg, crossfade/FIR en el Redmi y SYLT en
+   frames MPEG.
