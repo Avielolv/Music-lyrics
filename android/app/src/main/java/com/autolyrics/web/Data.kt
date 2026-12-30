@@ -263,6 +263,17 @@ data class Prefs(
     val doubleTapGesture: Boolean = true,
     val libraryGrid: Boolean = false,
     val libraryCoverSize: Int = 1, // 0 pequeña, 1 normal, 2 grande
+    // Fase 3: motor DSP propio en C++ (sustituye audiofx si está activo)
+    val dspEnabled: Boolean = false,
+    val dspPreampMb: Int = 0,
+    val dspBassMb: Int = 0,
+    val dspTrebleMb: Int = 0,
+    val dspBalance: Int = 0, // -100..100
+    val dspWidth: Int = 100, // 0..200, 100 = normal
+    val dspCrossfeed: Int = 0, // 0..100
+    val dspCompressor: Int = 0, // 0..100
+    val dspLimiter: Boolean = true,
+    val dspNormalize: Boolean = false,
 )
 
 fun Prefs.isFolderUsed(folder: String): Boolean =
@@ -307,6 +318,16 @@ class PrefsStore(context: Context) {
         doubleTapGesture = sp.getBoolean("doubleTapGesture", true),
         libraryGrid = sp.getBoolean("libraryGrid", false),
         libraryCoverSize = sp.getInt("libraryCoverSize", 1),
+        dspEnabled = sp.getBoolean("dspEnabled", false),
+        dspPreampMb = sp.getInt("dspPreampMb", 0),
+        dspBassMb = sp.getInt("dspBassMb", 0),
+        dspTrebleMb = sp.getInt("dspTrebleMb", 0),
+        dspBalance = sp.getInt("dspBalance", 0),
+        dspWidth = sp.getInt("dspWidth", 100),
+        dspCrossfeed = sp.getInt("dspCrossfeed", 0),
+        dspCompressor = sp.getInt("dspCompressor", 0),
+        dspLimiter = sp.getBoolean("dspLimiter", true),
+        dspNormalize = sp.getBoolean("dspNormalize", false),
     )
 
     fun save(prefs: Prefs) {
@@ -342,6 +363,16 @@ class PrefsStore(context: Context) {
             .putBoolean("doubleTapGesture", prefs.doubleTapGesture)
             .putBoolean("libraryGrid", prefs.libraryGrid)
             .putInt("libraryCoverSize", prefs.libraryCoverSize)
+            .putBoolean("dspEnabled", prefs.dspEnabled)
+            .putInt("dspPreampMb", prefs.dspPreampMb)
+            .putInt("dspBassMb", prefs.dspBassMb)
+            .putInt("dspTrebleMb", prefs.dspTrebleMb)
+            .putInt("dspBalance", prefs.dspBalance)
+            .putInt("dspWidth", prefs.dspWidth)
+            .putInt("dspCrossfeed", prefs.dspCrossfeed)
+            .putInt("dspCompressor", prefs.dspCompressor)
+            .putBoolean("dspLimiter", prefs.dspLimiter)
+            .putBoolean("dspNormalize", prefs.dspNormalize)
             .apply()
     }
 }
