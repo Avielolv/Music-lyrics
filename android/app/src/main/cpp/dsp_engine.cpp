@@ -80,6 +80,37 @@ struct Engine {
     double headroomDb = 0;           // auto-preamp negativo anti-saturación
     bool limiter = true;
     bool normalize = false;
+    // Fase 8: FIR paso bajo de fase lineal (63 coeficientes, ventana
+    // de Hamming, sinc ventaneada, ganancia DC normalizada a 1).
+    bool firEnabled = false;
+    double firCutoffHz = 16000;
+    static constexpr int FIR_TAPS = 63;
+    double firTaps[FIR_TAPS] = {};
+    double firDelay[2][FIR_TAPS] = {};
+    int firPos = 0;
+    void designFir() {
+        double fc = std::clamp(firCutoffHz, 1000.0, sampleRate * 0.45);
+        double norm = 2.0 * fc / sampleRate;
+        double sum = 0;
+        for (int i = 0; i < FIR_TAPS; i++) {
+            int m = i - (FIR_TAPS - 1) / 2;
+            double sinc = (m == 0) ? norm : std::sin(M_PI * norm * m) / (M_PI * m);
+            double win = 0.54 - 0.46 * std::cos(2.0 * M_PI * i / (FIR_TAPS - 1));
+            firTaps[i] = sinc * win;
+            sum += firTaps[i];
+        }
+        if (sum != 0) for (double &t : firTaps) t /= sum;
+    }
+    inline double firProcess(double x, int ch) {
+        firDelay[ch][firPos] = x;
+        double y = 0;
+        for (int i = 0; i < FIR_TAPS; i++) {
+            int idx = firPos - i;
+            if (idx < 0) idx += FIR_TAPS;
+            y += firTaps[i] * firDelay[ch][idx];
+        }
+        return y;
+    }
     // Estado dinámico
     double compEnv = 0;
     double normGain = 1.0;
@@ -89,6 +120,7 @@ struct Engine {
         for (auto &b : eq) b.resetState();
         bassShelf.resetState(); trebleShelf.resetState();
         compEnv = 0; normGain = 1.0; crossState[0] = crossState[1] = 0;
+        std::memset(firDelay, 0, sizeof(firDelay)); firPos = 0;
     }
 };
 
@@ -129,6 +161,13 @@ void processFrames(float *data, int frames) {
         if (ch > 1) {
             s[1] = g.bassShelf.process(s[1], 1);
             s[1] = g.trebleShelf.process(s[1], 1);
+        }
+        if (g.firEnabled) {
+            s[0] = g.firProcess(s[0], 0);
+            if (ch > 1) s[1] = g.firProcess(s[1], 1);
+            g.firPos = (g.firPos + 1) % Engine::FIR_TAPS;
+        }
+        if (ch > 1) {
             // Stereo width mid/side
             double mid = (s[0] + s[1]) * 0.5;
             double side = (s[0] - s[1]) * 0.5 * g.width;
@@ -201,7 +240,8 @@ Java_com_autolyrics_web_DspNative_nativeSetParams(
         JNIEnv *env, jobject, jboolean enabled, jfloat preampDb,
         jfloatArray eqFreqs, jfloatArray eqGainsDb, jfloatArray eqQs,
         jfloat bassDb, jfloat trebleDb, jfloat balance, jfloat width,
-        jfloat crossfeed, jfloat compAmount, jboolean limiter, jboolean normalize) {
+        jfloat crossfeed, jfloat compAmount, jboolean limiter, jboolean normalize,
+        jboolean firEnabled, jfloat firCutoffHz) {
     std::lock_guard<std::mutex> lock(g.mutex);
     g.enabled = enabled;
     g.preampDb = preampDb;
@@ -211,6 +251,9 @@ Java_com_autolyrics_web_DspNative_nativeSetParams(
     g.compAmount = std::clamp((double)compAmount, 0.0, 1.0);
     g.limiter = limiter;
     g.normalize = normalize;
+    g.firEnabled = firEnabled;
+    g.firCutoffHz = firCutoffHz;
+    g.designFir();
     jsize n = eqFreqs ? env->GetArrayLength(eqFreqs) : 0;
     std::vector<float> freqs(n), gains(n), qs(n, 1.0f);
     if (n > 0) {
