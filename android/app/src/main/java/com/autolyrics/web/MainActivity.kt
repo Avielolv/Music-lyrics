@@ -135,8 +135,10 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
-    val seed = SeedColors[prefs.seedIndex.coerceIn(0, SeedColors.lastIndex)]
+    val seed = if (prefs.customColorEnabled) Color(prefs.customColorArgb) else SeedColors[prefs.seedIndex.coerceIn(0, SeedColors.lastIndex)]
     val baseScheme = when {
+        prefs.customColorEnabled && dark -> darkColorScheme(primary = seed)
+        prefs.customColorEnabled -> lightColorScheme(primary = seed)
         prefs.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> darkColorScheme(primary = seed)
@@ -150,6 +152,11 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
             surfaceVariant = androidx.compose.ui.graphics.Color(0xFF141414),
         )
     } else baseScheme
+    val schemeWithAlpha = colorScheme.copy(
+        surfaceVariant = colorScheme.surfaceVariant.copy(alpha = prefs.surfaceAlpha.coerceIn(0.4f, 1f)),
+        surface = if (prefs.themeMode == ThemeMode.AMOLED) colorScheme.surface
+            else colorScheme.surface.copy(alpha = prefs.surfaceAlpha.coerceIn(0.4f, 1f)),
+    )
     val fontFamily = when (prefs.fontStyle) {
         1 -> androidx.compose.ui.text.font.FontFamily.Serif
         2 -> androidx.compose.ui.text.font.FontFamily.Monospace
@@ -176,7 +183,7 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         large = RoundedCornerShape(corner),
         extraLarge = RoundedCornerShape(corner),
     )
-    MaterialTheme(colorScheme = colorScheme, typography = typography, shapes = shapes, content = content)
+    MaterialTheme(colorScheme = schemeWithAlpha, typography = typography, shapes = shapes, content = content)
 }
 
 private enum class Tab(val label: String) {
@@ -472,6 +479,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                             SongList(
                                 songs = filtered,
                                 currentSong = currentSong,
+                                prefs = prefs,
                                 onClick = { index -> playQueue(filtered, index) },
                             )
                         }
@@ -580,7 +588,35 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, round: Boolean = false) {
 }
 
 @Composable
-private fun SongList(songs: List<Song>, currentSong: Song?, onClick: (Int) -> Unit) {
+private fun SongList(songs: List<Song>, currentSong: Song?, prefs: Prefs, onClick: (Int) -> Unit) {
+    val coverDp = when (prefs.libraryCoverSize) { 0 -> 40.dp; 2 -> 72.dp; else -> 52.dp }
+    if (prefs.libraryGrid) {
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(
+                minSize = when (prefs.libraryCoverSize) { 0 -> 96.dp; 2 -> 160.dp; else -> 128.dp },
+            ),
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(songs.size, key = { songs[it].id }) { index ->
+                val song = songs[index]
+                Column(modifier = Modifier.clickable { onClick(index) }) {
+                    Artwork(song, Modifier.fillMaxWidth().aspectRatio(1f))
+                    Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (song.id == currentSong?.id) FontWeight.Bold else null,
+                        color = if (song.id == currentSong?.id) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        return
+    }
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         items(songs.withIndex().toList(), key = { it.value.id }) { (index, song) ->
             ListItem(
@@ -604,7 +640,7 @@ private fun SongList(songs: List<Song>, currentSong: Song?, onClick: (Int) -> Un
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                leadingContent = { Artwork(song, Modifier.size(52.dp)) },
+                leadingContent = { Artwork(song, Modifier.size(coverDp)) },
                 trailingContent = { Text(formatDuration(song.durationMs)) },
                 modifier = Modifier.clickable { onClick(index) },
             )
