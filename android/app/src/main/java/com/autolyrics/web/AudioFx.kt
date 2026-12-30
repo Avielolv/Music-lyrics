@@ -19,15 +19,26 @@ object AudioFx {
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var loudness: LoudnessEnhancer? = null
+    private var cachedBandInfo: List<BandInfo>? = null
+
+    /** Estado para la pantalla de diagnóstico. */
+    @Volatile
+    var status: String = "sin sesión"
+        private set
 
     data class BandInfo(val index: Int, val centerFreqHz: Int, val minMb: Int, val maxMb: Int)
 
-    /** Bandas reales del ecualizador del dispositivo (para la UI). */
+    /**
+     * Bandas reales del ecualizador del dispositivo (para la UI).
+     * Cacheado: antes se creaba un Equalizer nuevo en cada llamada, y
+     * DspNative.apply lo pedía en cada movimiento de slider.
+     */
     fun bandInfo(): List<BandInfo> {
-        return try {
+        cachedBandInfo?.let { return it }
+        val bands = try {
             val eq = Equalizer(0, 0)
             val range = eq.bandLevelRange
-            val bands = (0 until eq.numberOfBands).map { i ->
+            val result = (0 until eq.numberOfBands).map { i ->
                 BandInfo(
                     index = i,
                     centerFreqHz = eq.getCenterFreq(i.toShort()) / 1000,
@@ -36,13 +47,15 @@ object AudioFx {
                 )
             }
             eq.release()
-            bands
+            result
         } catch (_: Exception) {
             // Respaldo típico de 5 bandas si el dispositivo no lo expone.
             listOf(60, 230, 910, 3600, 14000).mapIndexed { i, f ->
                 BandInfo(i, f, -1500, 1500)
             }
         }
+        cachedBandInfo = bands
+        return bands
     }
 
     fun attach(newSessionId: Int, prefs: Prefs) {
@@ -55,16 +68,33 @@ object AudioFx {
     }
 
     fun apply(prefs: Prefs) {
-        // Con el motor DSP propio activo, los efectos del sistema se
-        // apagan para no procesar dos veces.
         DspState.refresh(prefs)
-        if (sessionId == 0) return
+        if (sessionId == 0) {
+            status = "sin sesión de audio"
+            return
+        }
         val systemFx = prefs.eqEnabled && !prefs.dspEnabled
+        if (!systemFx) {
+            // Etapa 1: con el DSP propio mandando (o las mejoras
+            // apagadas), los efectos del sistema se LIBERAN, no solo se
+            // desactivan: en algunos OEM (MIUI incluido) un efecto
+            // creado aunque esté apagado añade latencia y glitches.
+            // Al volver a los efectos del sistema se recrean al momento
+            // sobre la misma sesión (bypass/recuperación en un toque).
+            releaseEffects()
+            status = if (prefs.dspEnabled && prefs.eqEnabled) {
+                "liberados (manda el DSP propio)"
+            } else {
+                "liberados (mejoras apagadas)"
+            }
+            return
+        }
+        status = "activos (efectos del sistema)"
         try {
             if (equalizer == null) equalizer = Equalizer(0, sessionId)
             equalizer?.let { eq ->
-                eq.enabled = systemFx
-                if (systemFx) {
+                eq.enabled = true
+                run {
                     val range = eq.bandLevelRange
                     for (i in 0 until eq.numberOfBands) {
                         val level = prefs.eqBandsMb.getOrElse(i) { 0 }
@@ -78,7 +108,7 @@ object AudioFx {
         try {
             if (bassBoost == null) bassBoost = BassBoost(0, sessionId)
             bassBoost?.let {
-                it.enabled = systemFx && prefs.bassBoost > 0
+                it.enabled = prefs.bassBoost > 0
                 if (it.strengthSupported) {
                     it.setStrength(prefs.bassBoost.coerceIn(0, 1000).toShort())
                 }
@@ -88,7 +118,7 @@ object AudioFx {
         try {
             if (virtualizer == null) virtualizer = Virtualizer(0, sessionId)
             virtualizer?.let {
-                it.enabled = systemFx && prefs.virtualizer > 0
+                it.enabled = prefs.virtualizer > 0
                 if (it.strengthSupported) {
                     it.setStrength(prefs.virtualizer.coerceIn(0, 1000).toShort())
                 }
@@ -98,14 +128,15 @@ object AudioFx {
         try {
             if (loudness == null) loudness = LoudnessEnhancer(sessionId)
             loudness?.let {
-                it.enabled = systemFx && prefs.loudnessMb != 0
+                it.enabled = prefs.loudnessMb != 0
                 it.setTargetGain(prefs.loudnessMb.coerceIn(-1000, 1500))
             }
         } catch (_: Exception) {
         }
     }
 
-    fun release() {
+    /** Libera los efectos pero conserva la sesión para recrearlos. */
+    private fun releaseEffects() {
         listOf(equalizer, bassBoost, virtualizer, loudness).forEach {
             try {
                 it?.release()
@@ -116,7 +147,12 @@ object AudioFx {
         bassBoost = null
         virtualizer = null
         loudness = null
+    }
+
+    fun release() {
+        releaseEffects()
         sessionId = 0
+        status = "sin sesión"
     }
 }
 

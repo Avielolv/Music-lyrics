@@ -1354,6 +1354,10 @@ fun EqualizerDialog(
     onChange: (Prefs) -> Unit,
 ) {
     val bands = remember { AudioFx.bandInfo() }
+    var showDiagnostics by remember { mutableStateOf(false) }
+    if (showDiagnostics) {
+        AudioDiagnosticsDialog(prefs) { showDiagnostics = false }
+    }
     fun update(new: Prefs) {
         onChange(new)
         AudioFx.apply(new)
@@ -1402,6 +1406,10 @@ fun EqualizerDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Etapa 1: diagnóstico de cortes con números y reporte.
+                TextButton(onClick = { showDiagnostics = true }) {
+                    Text("Diagnóstico de audio")
+                }
                 // Fase 5: perfiles por salida
                 val profileContext = androidx.compose.ui.platform.LocalContext.current
                 val profileStore = remember { AudioProfileStore(profileContext) }
