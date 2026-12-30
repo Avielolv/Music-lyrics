@@ -1,0 +1,147 @@
+package com.autolyrics.web
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.exoplayer.audio.BaseAudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Motor DSP propio (Fase 3 Hi-Fi): cadena C++ vía JNI (dsp_engine.cpp)
+ * integrada como AudioProcessor de Media3. Apagado = bypass total y se
+ * vuelve a los efectos del sistema (AudioFx); encendido, AudioFx se
+ * apaga para no duplicar procesamiento.
+ */
+object DspNative {
+    val available: Boolean = try {
+        System.loadLibrary("avutil")
+        System.loadLibrary("swresample")
+        System.loadLibrary("avcodec")
+        System.loadLibrary("ffmpeg_bridge")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    }
+
+    external fun nativeConfigure(sampleRate: Int, channels: Int)
+    external fun nativeSetParams(
+        enabled: Boolean,
+        preampDb: Float,
+        eqFreqs: FloatArray,
+        eqGainsDb: FloatArray,
+        eqQs: FloatArray,
+        bassDb: Float,
+        trebleDb: Float,
+        balance: Float,
+        width: Float,
+        crossfeed: Float,
+        compAmount: Float,
+        limiter: Boolean,
+        normalize: Boolean,
+    )
+    external fun nativeProcess(buffer: ByteBuffer, bytes: Int, isFloat: Boolean)
+    external fun nativeReset()
+
+    /** Aplica las preferencias al motor nativo. */
+    fun apply(prefs: Prefs) {
+        if (!available) return
+        val freqs: FloatArray
+        val gains: FloatArray
+        val qs: FloatArray
+        if (prefs.eqParametric) {
+            val points = parseParametric(prefs.parametricBands)
+            freqs = points.map { it.first.toFloat() }.toFloatArray()
+            gains = points.map { it.second / 100f }.toFloatArray()
+            qs = points.map { (it.third / 10f).coerceIn(0.3f, 8f) }.toFloatArray()
+        } else {
+            val bands = AudioFx.bandInfo()
+            freqs = bands.map { it.centerFreqHz.toFloat() }.toFloatArray()
+            gains = bands.map { prefs.eqBandsMb.getOrElse(it.index) { 0 } / 100f }
+                .toFloatArray()
+            qs = FloatArray(bands.size) { 1.0f }
+        }
+        nativeSetParams(
+            enabled = prefs.dspEnabled && prefs.eqEnabled,
+            preampDb = prefs.dspPreampMb / 100f + prefs.loudnessMb / 100f,
+            eqFreqs = freqs,
+            eqGainsDb = gains,
+            eqQs = qs,
+            // El bass boost clásico también alimenta el shelf de graves.
+            bassDb = prefs.dspBassMb / 100f + prefs.bassBoost / 1000f * 9f,
+            trebleDb = prefs.dspTrebleMb / 100f,
+            balance = prefs.dspBalance / 100f,
+            width = prefs.dspWidth / 100f,
+            crossfeed = prefs.dspCrossfeed / 100f,
+            compAmount = prefs.dspCompressor / 100f,
+            limiter = prefs.dspLimiter,
+            normalize = prefs.dspNormalize,
+        )
+    }
+}
+
+/** AudioProcessor de Media3 que pasa el PCM por el motor DSP nativo. */
+class DspAudioProcessor : BaseAudioProcessor() {
+    private var isFloat = false
+    private var scratch: ByteBuffer? = null
+
+    override fun onConfigure(
+        inputAudioFormat: AudioProcessor.AudioFormat,
+    ): AudioProcessor.AudioFormat {
+        isFloat = when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_16BIT -> false
+            C.ENCODING_PCM_FLOAT -> true
+            else -> throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        if (DspNative.available) {
+            DspNative.nativeConfigure(
+                inputAudioFormat.sampleRate,
+                inputAudioFormat.channelCount,
+            )
+        }
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+        val output = replaceOutputBuffer(remaining)
+        output.put(inputBuffer)
+        output.flip()
+        if (DspNative.available && DspState.enabled) {
+            // El JNI necesita buffer directo; el de salida puede no serlo.
+            var direct = scratch
+            if (direct == null || direct.capacity() < remaining) {
+                direct = ByteBuffer.allocateDirect(remaining)
+                    .order(ByteOrder.nativeOrder())
+                scratch = direct
+            }
+            direct.clear()
+            direct.put(output.duplicate())
+            direct.flip()
+            DspNative.nativeProcess(direct, remaining, isFloat)
+            output.clear()
+            output.put(direct)
+            output.flip()
+        }
+    }
+
+    override fun onFlush() {
+        if (DspNative.available) DspNative.nativeReset()
+    }
+
+    override fun onReset() {
+        scratch = null
+        if (DspNative.available) DspNative.nativeReset()
+    }
+}
+
+/** Estado rápido para el hilo de audio (evita leer prefs por buffer). */
+object DspState {
+    @Volatile
+    var enabled: Boolean = false
+
+    fun refresh(prefs: Prefs) {
+        enabled = prefs.dspEnabled && prefs.eqEnabled && DspNative.available
+        DspNative.apply(prefs)
+    }
+}
