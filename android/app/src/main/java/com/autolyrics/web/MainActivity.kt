@@ -304,9 +304,41 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         }
     }
 
+    fun mediaItemFor(song: Song, uri: android.net.Uri): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(song.id.toString())
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(song.title)
+                    .setArtist(song.artist)
+                    .setAlbumTitle(song.album)
+                    .build(),
+            )
+            .build()
+
     fun playQueue(list: List<Song>, startIndex: Int) {
         val c = controller ?: return
         queue = list
+        // Fase 4: si la canción inicial es de un formato que Android no
+        // abre, FFmpeg la decodifica a WAV en caché antes de reproducir.
+        val start = list.getOrNull(startIndex)
+        if (start != null && FfmpegNative.needsFfmpeg(start.path)) {
+            currentSong = start
+            showPlayer = true
+            scope.launch {
+                val uri = FfmpegFallback.decode(context, start).getOrNull()
+                if (uri != null) {
+                    val items = list.map { song ->
+                        mediaItemFor(song, if (song.id == start.id) uri else song.uri)
+                    }
+                    c.setMediaItems(items, startIndex, 0)
+                    c.prepare()
+                    c.play()
+                }
+            }
+            return
+        }
         val items = list.map { song ->
             MediaItem.Builder()
                 .setMediaId(song.id.toString())
