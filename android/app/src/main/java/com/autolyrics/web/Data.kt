@@ -221,7 +221,7 @@ suspend fun fetchLyrics(song: Song): LyricsResult = withContext(Dispatchers.IO) 
 
 // ── Preferencias ─────────────────────────────────────────────────────────────
 
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
 
 data class Prefs(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
