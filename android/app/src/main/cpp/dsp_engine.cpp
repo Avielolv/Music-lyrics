@@ -77,6 +77,7 @@ struct Engine {
     double width = 1.0;              // 0..2 (1 = normal)
     double crossfeed = 0;            // 0..1
     double compAmount = 0;           // 0..1
+    double headroomDb = 0;           // auto-preamp negativo anti-saturación
     bool limiter = true;
     bool normalize = false;
     // Estado dinámico
@@ -94,10 +95,13 @@ struct Engine {
 Engine g;
 
 inline double softClip(double x) {
-    // Techo suave: lineal hasta 0.9, tanh después; nunca pasa de 1.
+    // Limitador transparente: lineal hasta -0.3 dBFS (0.966); solo los
+    // picos que pasarían de ahí se suavizan hacia 1.0. Antes recortaba
+    // desde 0.9 y eso se escuchaba como saturación constante.
+    const double ceil = 0.966;
     double ax = std::abs(x);
-    if (ax <= 0.9) return x;
-    double y = 0.9 + 0.1 * std::tanh((ax - 0.9) / 0.1);
+    if (ax <= ceil) return x;
+    double y = ceil + (1.0 - ceil) * std::tanh((ax - ceil) / (1.0 - ceil));
     return x < 0 ? -y : y;
 }
 
@@ -105,7 +109,7 @@ void processFrames(float *data, int frames) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (!g.enabled) return;
     const int ch = g.channels;
-    const double preamp = std::pow(10.0, g.preampDb / 20.0);
+    const double preamp = std::pow(10.0, (g.preampDb + g.headroomDb) / 20.0);
     const double balL = g.balance > 0 ? 1.0 - g.balance : 1.0;
     const double balR = g.balance < 0 ? 1.0 + g.balance : 1.0;
     // Compresor: umbral -18 dB, ratio según cantidad (1:1 a 4:1)
@@ -128,15 +132,18 @@ void processFrames(float *data, int frames) {
             // Stereo width mid/side
             double mid = (s[0] + s[1]) * 0.5;
             double side = (s[0] - s[1]) * 0.5 * g.width;
-            s[0] = mid + side;
-            s[1] = mid - side;
+            // Compensar el boost de picos al ensanchar (width>1).
+            double wComp = g.width > 1.0 ? 1.0 / (0.5 + 0.5 * g.width) : 1.0;
+            s[0] = (mid + side) * wComp;
+            s[1] = (mid - side) * wComp;
             // Crossfeed
             if (g.crossfeed > 0) {
                 g.crossState[0] += cfCoef * (s[1] - g.crossState[0]);
                 g.crossState[1] += cfCoef * (s[0] - g.crossState[1]);
                 double k = g.crossfeed * 0.35;
-                double l = s[0] + k * g.crossState[0];
-                double r = s[1] + k * g.crossState[1];
+                double cComp = 1.0 / (1.0 + k * 0.5);
+                double l = (s[0] + k * g.crossState[0]) * cComp;
+                double r = (s[1] + k * g.crossState[1]) * cComp;
                 s[0] = l; s[1] = r;
             }
             s[0] *= balL; s[1] *= balR;
@@ -167,11 +174,12 @@ void processFrames(float *data, int frames) {
         if (ch > 1) data[i * ch + 1] = (float)s[1];
     }
     if (g.normalize && frames > 0) {
-        // Ganancia lenta hacia RMS objetivo -16 dBFS, limitada a +-12 dB.
+        // Normalización conservadora: objetivo -18 dBFS RMS y máximo
+        // +3 dB de subida (antes +12 dB empujaba todo al limitador).
         double rms = std::sqrt(blockRms / (frames * ch));
         if (rms > 1e-5) {
-            double target = std::clamp(0.158 / rms, 0.25, 4.0);
-            g.normGain += (target - g.normGain) * 0.02;
+            double target = std::clamp(0.126 / rms, 0.5, 1.41);
+            g.normGain += (target - g.normGain) * 0.01;
         }
     }
 }
@@ -217,6 +225,15 @@ Java_com_autolyrics_web_DspNative_nativeSetParams(
     }
     g.bassShelf.shelf(g.sampleRate, 120.0, bassDb, true);
     g.trebleShelf.shelf(g.sampleRate, 8000.0, trebleDb, false);
+    // Gain staging (auto-preamp estilo Poweramp): bajar la entrada lo
+    // que el EQ/shelves van a subir, para que los picos no saturen.
+    // Sin boost neto al activar con preset: el volumen se recupera con
+    // el preamp manual si el usuario lo pide.
+    double maxEq = 0;
+    for (int i = 0; i < n; i++) maxEq = std::max(maxEq, (double)gains[i]);
+    double boost = maxEq + std::max(0.0, (double)bassDb) * 0.7
+                 + std::max(0.0, (double)trebleDb) * 0.7;
+    g.headroomDb = -std::clamp(boost, 0.0, 18.0);
 }
 
 JNIEXPORT void JNICALL
