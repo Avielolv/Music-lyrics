@@ -615,7 +615,7 @@ fun AdvancedDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Fundido entre canciones: ${prefs.crossfadeSec} s",
+                    "Crossfade con solape real: ${prefs.crossfadeSec} s",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Slider(
@@ -1555,6 +1555,30 @@ fun EqualizerDialog(
                             checked = prefs.dspNormalize,
                             onCheckedChange = { update(prefs.copy(dspNormalize = it)) },
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Filtro FIR fase lineal", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Paso bajo FIR de 63 coeficientes; suaviza el extremo agudo sin torcer la fase",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.dspFirEnabled,
+                            onCheckedChange = { update(prefs.copy(dspFirEnabled = it)) },
+                        )
+                    }
+                    if (prefs.dspFirEnabled) {
+                        dspSlider("Corte FIR", prefs.dspFirCutoffKhz, 8f..20f,
+                            { "$it kHz" }) {
+                            update(prefs.copy(dspFirCutoffKhz = it))
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
