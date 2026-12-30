@@ -106,6 +106,7 @@ fun PlayerScreen(
     sleepRemainingMin: Int = 0,
     onSleepTimer: (Int) -> Unit = {},
 ) {
+    val designSpec = remember(prefs) { specForId(prefs.playerDesignId, prefs) }
     var showLyrics by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
@@ -275,21 +276,15 @@ fun PlayerScreen(
                         )
                         Artwork(
                             song,
-                            Modifier.fillMaxWidth(
-                                (when (prefs.playerLayout) { 1 -> 0.55f; 2 -> 0.75f; else -> 0.92f }) *
-                                    prefs.coverScale.coerceIn(0.6f, 1f),
-                            ).aspectRatio(1f)
+                            Modifier.fillMaxWidth(designSpec.coverWidthFraction)
+                                .aspectRatio(designSpec.coverAspectRatio)
                                 .scale(coverScale)
                                 .shadow(
-                                    elevation = 24.dp,
-                                    shape = when (prefs.coverShape) {
-                                        1 -> CircleShape
-                                        2 -> RoundedCornerShape(4.dp)
-                                        3 -> RoundedCornerShape(48.dp)
-                                        else -> RoundedCornerShape(24.dp)
-                                    },
-                                ),
-                            round = prefs.coverShape == 1 || prefs.roundCover,
+                                    elevation = designSpec.coverElevationDp,
+                                    shape = designSpec.coverShape(),
+                                )
+                                .clip(designSpec.coverShape()),
+                            round = designSpec.coverShapeKind == CoverShapeKind.CIRCLE || prefs.roundCover,
                         )
                     }
                 }
@@ -299,11 +294,13 @@ fun PlayerScreen(
             Spacer(Modifier.height(16.dp))
             Text(
                 song.title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = designSpec.titleSizeSp.sp,
+                ),
+                fontWeight = FontWeight(designSpec.titleWeight),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = if (prefs.playerLayout == 1) TextAlign.Start else TextAlign.Center,
+                textAlign = designSpec.titleAlign,
                 modifier = if (prefs.playerLayout == 1) Modifier.fillMaxWidth() else Modifier,
             )
             Text(
@@ -340,9 +337,14 @@ fun PlayerScreen(
                 )
             }
 
-            if (prefs.visualizerEnabled) {
+            if (prefs.visualizerEnabled && designSpec.visualizerKind != VisualizerKind.NONE) {
                 Spacer(Modifier.height(10.dp))
-                VisualizerView(isPlaying = isPlaying)
+                val vizConfig = remember(prefs) { visualizerConfigFromPrefs(prefs) }
+                VisualizerGalleryView(
+                    style = VisualizerStyle.fromOrdinalOrDefault(prefs.visualizerStyle),
+                    config = vizConfig,
+                    isPlaying = isPlaying,
+                )
             }
             Spacer(Modifier.height(8.dp))
             var scrubbing by remember { mutableStateOf<Float?>(null) }
@@ -592,60 +594,6 @@ private fun ManualLyricsDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
-}
-
-/** Visualizador FFT + VU con niveles reales del PCM (AudioLevels). */
-@Composable
-private fun VisualizerView(isPlaying: Boolean) {
-    var bands by remember { mutableStateOf(FloatArray(24)) }
-    var peak by remember { mutableStateOf(0f) }
-    LaunchedEffect(isPlaying) {
-        while (true) {
-            val stale = System.currentTimeMillis() - AudioLevels.updatedAtMs > 600
-            bands = if (stale) FloatArray(24) else AudioLevels.bands
-            peak = if (stale) 0f else AudioLevels.peak
-            kotlinx.coroutines.delay(50)
-        }
-    }
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    Column(modifier = Modifier.fillMaxWidth()) {
-        androidx.compose.foundation.Canvas(
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) {
-            val barCount = bands.size
-            val slot = size.width / barCount
-            val barWidth = slot * 0.62f
-            for (i in 0 until barCount) {
-                val h = (bands[i].coerceIn(0f, 1f) * size.height).coerceAtLeast(2f)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(tertiary, primary)),
-                    topLeft = androidx.compose.ui.geometry.Offset(
-                        i * slot + (slot - barWidth) / 2f, size.height - h,
-                    ),
-                    size = androidx.compose.ui.geometry.Size(barWidth, h),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        // VU meter: pico real en dBFS (-60..0)
-        val vu = if (peak > 0.001f) {
-            ((20 * kotlin.math.log10(peak.toDouble()) + 60) / 60)
-                .coerceIn(0.0, 1.0).toFloat()
-        } else 0f
-        Box(
-            modifier = Modifier.fillMaxWidth().height(6.dp)
-                .clip(RoundedCornerShape(3.dp)).background(track),
-        ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(vu).height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (vu > 0.92f) Color(0xFFE53935) else primary),
-            )
-        }
-    }
 }
 
 /** Fase 6: crossfade, ReplayGain, velocidad, sleep timer y más. */
@@ -1699,6 +1647,14 @@ fun EqualizerDialog(
                         )
                     }
                 }
+                AdvancedEqPresetGallery(
+                    currentPrefs = prefs,
+                    bandCount = bands.size,
+                    onApply = { preset, bandsMb ->
+                        update(prefs.withAdvancedEqPreset(preset, bandsMb))
+                    },
+                )
+                AdvancedEqEffectHelp()
                 if (!prefs.eqParametric) bands.forEach { band ->
                     val level = prefs.eqBandsMb.getOrElse(band.index) { 0 }
                     val label = if (band.centerFreqHz >= 1000) {

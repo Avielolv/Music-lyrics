@@ -477,6 +477,20 @@ data class Prefs(
     val showTabFolders: Boolean = true,
     val showTabAlbums: Boolean = true,
     val showTabArtists: Boolean = true,
+    // ── Etapas 4+6: diseño del reproductor y visualizador ─────────────
+    val playerDesignId: Int = 0, // PlayerDesign.id; 0 Glass/Neón (Identidad C)
+    val visualizerStyle: Int = 1, // VisualizerStyle ordinal; 1 Barras
+    val visualizerSensitivity: Float = 1.0f,
+    val visualizerBarCount: Int = 24,
+    val visualizerHeightDp: Int = 72,
+    val visualizerSizeScale: Float = 1.0f,
+    val visualizerAlpha: Float = 1.0f,
+    val visualizerIntensity: Float = 1.0f,
+    val visualizerFallSpeed: Float = 0.45f,
+    val visualizerSmoothing: Float = 0.35f,
+    val visualizerUseThemeColor: Boolean = true,
+    val visualizerColorArgb: Int = 0xFF00E5FF.toInt(),
+    val visualizerShowPeakCaps: Boolean = true,
 )
 
 fun Prefs.isFolderUsed(folder: String): Boolean =
@@ -597,6 +611,19 @@ class PrefsStore(context: Context) {
         showTabFolders = sp.getBoolean("showTabFolders", true),
         showTabAlbums = sp.getBoolean("showTabAlbums", true),
         showTabArtists = sp.getBoolean("showTabArtists", true),
+        playerDesignId = sp.getInt("playerDesignId", 0).coerceIn(0, 10),
+        visualizerStyle = sp.getInt("visualizerStyle", 1).coerceIn(0, 8),
+        visualizerSensitivity = sp.getFloat("visualizerSensitivity", 1.0f).coerceIn(0.2f, 3f),
+        visualizerBarCount = sp.getInt("visualizerBarCount", 24).coerceIn(4, 64),
+        visualizerHeightDp = sp.getInt("visualizerHeightDp", 72).coerceIn(24, 240),
+        visualizerSizeScale = sp.getFloat("visualizerSizeScale", 1.0f).coerceIn(0.4f, 2.5f),
+        visualizerAlpha = sp.getFloat("visualizerAlpha", 1.0f).coerceIn(0f, 1f),
+        visualizerIntensity = sp.getFloat("visualizerIntensity", 1.0f).coerceIn(0f, 2f),
+        visualizerFallSpeed = sp.getFloat("visualizerFallSpeed", 0.45f).coerceIn(0f, 1f),
+        visualizerSmoothing = sp.getFloat("visualizerSmoothing", 0.35f).coerceIn(0f, 1f),
+        visualizerUseThemeColor = sp.getBoolean("visualizerUseThemeColor", true),
+        visualizerColorArgb = sp.getInt("visualizerColorArgb", 0xFF00E5FF.toInt()),
+        visualizerShowPeakCaps = sp.getBoolean("visualizerShowPeakCaps", true),
     )
 
     fun save(prefs: Prefs) {
@@ -708,6 +735,19 @@ class PrefsStore(context: Context) {
             .putBoolean("showTabFolders", prefs.showTabFolders)
             .putBoolean("showTabAlbums", prefs.showTabAlbums)
             .putBoolean("showTabArtists", prefs.showTabArtists)
+            .putInt("playerDesignId", prefs.playerDesignId)
+            .putInt("visualizerStyle", prefs.visualizerStyle)
+            .putFloat("visualizerSensitivity", prefs.visualizerSensitivity)
+            .putInt("visualizerBarCount", prefs.visualizerBarCount)
+            .putInt("visualizerHeightDp", prefs.visualizerHeightDp)
+            .putFloat("visualizerSizeScale", prefs.visualizerSizeScale)
+            .putFloat("visualizerAlpha", prefs.visualizerAlpha)
+            .putFloat("visualizerIntensity", prefs.visualizerIntensity)
+            .putFloat("visualizerFallSpeed", prefs.visualizerFallSpeed)
+            .putFloat("visualizerSmoothing", prefs.visualizerSmoothing)
+            .putBoolean("visualizerUseThemeColor", prefs.visualizerUseThemeColor)
+            .putInt("visualizerColorArgb", prefs.visualizerColorArgb)
+            .putBoolean("visualizerShowPeakCaps", prefs.visualizerShowPeakCaps)
             .apply()
     }
 
@@ -795,6 +835,18 @@ fun Prefs.toProfileJson(): String = JSONObject().apply {
     put("librarySort", librarySort); put("libraryCardStyle", libraryCardStyle)
     put("showTabFolders", showTabFolders); put("showTabAlbums", showTabAlbums)
     put("showTabArtists", showTabArtists)
+    put("playerDesignId", playerDesignId); put("visualizerStyle", visualizerStyle)
+    put("visualizerSensitivity", visualizerSensitivity.toDouble())
+    put("visualizerBarCount", visualizerBarCount)
+    put("visualizerHeightDp", visualizerHeightDp)
+    put("visualizerSizeScale", visualizerSizeScale.toDouble())
+    put("visualizerAlpha", visualizerAlpha.toDouble())
+    put("visualizerIntensity", visualizerIntensity.toDouble())
+    put("visualizerFallSpeed", visualizerFallSpeed.toDouble())
+    put("visualizerSmoothing", visualizerSmoothing.toDouble())
+    put("visualizerUseThemeColor", visualizerUseThemeColor)
+    put("visualizerColorArgb", visualizerColorArgb)
+    put("visualizerShowPeakCaps", visualizerShowPeakCaps)
 }.toString(2)
 
 fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
@@ -876,5 +928,18 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
         showTabFolders = o.optBoolean("showTabFolders", showTabFolders),
         showTabAlbums = o.optBoolean("showTabAlbums", showTabAlbums),
         showTabArtists = o.optBoolean("showTabArtists", showTabArtists),
+        playerDesignId = o.optInt("playerDesignId", playerDesignId).coerceIn(0, 10),
+        visualizerStyle = o.optInt("visualizerStyle", visualizerStyle).coerceIn(0, 8),
+        visualizerSensitivity = o.optDouble("visualizerSensitivity", visualizerSensitivity.toDouble()).toFloat().coerceIn(0.2f, 3f),
+        visualizerBarCount = o.optInt("visualizerBarCount", visualizerBarCount).coerceIn(4, 64),
+        visualizerHeightDp = o.optInt("visualizerHeightDp", visualizerHeightDp).coerceIn(24, 240),
+        visualizerSizeScale = o.optDouble("visualizerSizeScale", visualizerSizeScale.toDouble()).toFloat().coerceIn(0.4f, 2.5f),
+        visualizerAlpha = o.optDouble("visualizerAlpha", visualizerAlpha.toDouble()).toFloat().coerceIn(0f, 1f),
+        visualizerIntensity = o.optDouble("visualizerIntensity", visualizerIntensity.toDouble()).toFloat().coerceIn(0f, 2f),
+        visualizerFallSpeed = o.optDouble("visualizerFallSpeed", visualizerFallSpeed.toDouble()).toFloat().coerceIn(0f, 1f),
+        visualizerSmoothing = o.optDouble("visualizerSmoothing", visualizerSmoothing.toDouble()).toFloat().coerceIn(0f, 1f),
+        visualizerUseThemeColor = o.optBoolean("visualizerUseThemeColor", visualizerUseThemeColor),
+        visualizerColorArgb = o.optInt("visualizerColorArgb", visualizerColorArgb),
+        visualizerShowPeakCaps = o.optBoolean("visualizerShowPeakCaps", visualizerShowPeakCaps),
     )
 }.getOrNull()

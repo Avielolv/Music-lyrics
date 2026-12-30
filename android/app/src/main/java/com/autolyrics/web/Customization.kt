@@ -282,6 +282,39 @@ fun CustomizationSections(
         SwitchRow("Mostrar visualizador en el reproductor", prefs.visualizerEnabled) {
             onChange(prefs.copy(visualizerEnabled = it))
         }
+        PlayerDesignGallerySection(
+            selected = PlayerDesign.fromId(prefs.playerDesignId),
+            prefs = prefs,
+            onSelect = { onChange(prefs.copy(playerDesignId = it.id)) },
+        )
+        SectionTitle("Visualizador (datos reales de audio)")
+        VisualizerStylePicker(
+            selected = VisualizerStyle.fromOrdinalOrDefault(prefs.visualizerStyle),
+            onSelect = { onChange(prefs.copy(visualizerStyle = it.ordinal, visualizerEnabled = true)) },
+        )
+        SliderRow("Sensibilidad", prefs.visualizerSensitivity, 0.2f..3f,
+            { "%.1fx".format(it) }) { onChange(prefs.copy(visualizerSensitivity = it)) }
+        SliderRow("Barras", prefs.visualizerBarCount.toFloat(), 4f..64f,
+            { it.toInt().toString() }) { onChange(prefs.copy(visualizerBarCount = it.toInt())) }
+        SliderRow("Alto", prefs.visualizerHeightDp.toFloat(), 24f..240f,
+            { "${it.toInt()} dp" }) { onChange(prefs.copy(visualizerHeightDp = it.toInt())) }
+        SliderRow("Transparencia", prefs.visualizerAlpha, 0f..1f,
+            { "${(it * 100).toInt()}%" }) { onChange(prefs.copy(visualizerAlpha = it)) }
+        SliderRow("Intensidad", prefs.visualizerIntensity, 0f..2f,
+            { "%.1f".format(it) }) { onChange(prefs.copy(visualizerIntensity = it)) }
+        SliderRow("Velocidad de caída", prefs.visualizerFallSpeed, 0f..1f,
+            { "%.2f".format(it) }) { onChange(prefs.copy(visualizerFallSpeed = it)) }
+        SwitchRow("Color del tema", prefs.visualizerUseThemeColor) {
+            onChange(prefs.copy(visualizerUseThemeColor = it))
+        }
+        if (!prefs.visualizerUseThemeColor) {
+            ColorRoleEditor("Color del visualizador", prefs.visualizerColorArgb) {
+                onChange(prefs.copy(visualizerColorArgb = it))
+            }
+        }
+        SwitchRow("Tapas de pico", prefs.visualizerShowPeakCaps) {
+            onChange(prefs.copy(visualizerShowPeakCaps = it))
+        }
     }
 
     if (categoryVisible("Controles", selected, query)) {
@@ -346,5 +379,34 @@ fun CustomizationSections(
         SwitchRow("Carpetas", prefs.showTabFolders) { onChange(prefs.copy(showTabFolders = it)) }
         SwitchRow("Álbumes", prefs.showTabAlbums) { onChange(prefs.copy(showTabAlbums = it)) }
         SwitchRow("Artistas", prefs.showTabArtists) { onChange(prefs.copy(showTabArtists = it)) }
+    }
+    if (categoryVisible("Perfiles", selected, query)) {
+        SectionTitle("Perfiles y respaldos por sección")
+        SectionProfileManager(
+            currentPrefs = prefs,
+            onApply = onChange,
+            currentExtras = SectionExtras(
+                playerDesignId = prefs.playerDesignId,
+                visualizerStyle = prefs.visualizerStyle,
+                visualizerSensitivity = prefs.visualizerSensitivity,
+                visualizerBarCount = prefs.visualizerBarCount,
+                visualizerHeightDp = prefs.visualizerHeightDp,
+                visualizerAlpha = prefs.visualizerAlpha,
+                visualizerIntensity = prefs.visualizerIntensity,
+            ),
+            onApplyExtras = { extras, _ ->
+                onChange(
+                    prefs.copy(
+                        playerDesignId = extras.playerDesignId ?: prefs.playerDesignId,
+                        visualizerStyle = extras.visualizerStyle ?: prefs.visualizerStyle,
+                        visualizerSensitivity = extras.visualizerSensitivity ?: prefs.visualizerSensitivity,
+                        visualizerBarCount = extras.visualizerBarCount ?: prefs.visualizerBarCount,
+                        visualizerHeightDp = extras.visualizerHeightDp ?: prefs.visualizerHeightDp,
+                        visualizerAlpha = extras.visualizerAlpha ?: prefs.visualizerAlpha,
+                        visualizerIntensity = extras.visualizerIntensity ?: prefs.visualizerIntensity,
+                    ),
+                )
+            },
+        )
     }
 }
