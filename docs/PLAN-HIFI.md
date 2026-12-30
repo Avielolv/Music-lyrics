@@ -56,8 +56,14 @@ identidad propia; no se copia la interfaz ni el motor propietario de Poweramp.
    ExoPlayer, con el DSP propio incluido. No es un renderer en tiempo
    real: la primera vez tarda lo que tarde en decodificar el archivo.
    Ningún formato se da por compatible hasta probarlo en el Redmi.
-5. **Perfiles por salida**: altavoz, cable, Bluetooth, DAC USB, con
-   presets y perfiles propios.
+5. **Perfiles por salida (hecha en código, 2026-12-29, falta prueba en
+   teléfono)**: altavoz, cable, Bluetooth, DAC USB y genérica, cada una
+   con su EQ gráfico/paramétrico, preamp, shelves, balance, ancho,
+   crossfeed, compresor, limitador, normalización y DSP on/off.
+   Detección de ruta con AudioManager/AudioDeviceCallback y cambio
+   automático (desactivable); perfiles con nombre guardar/cargar/borrar
+   y presets aplicables por perfil. La ruta es la probable según
+   dispositivos conectados, no la que el mezclador eligió.
 6. **Avanzadas**: gapless, crossfade, ReplayGain, sleep timer, fades,
    visualizador FFT/VU con datos reales, velocidad, Android Auto.
 
