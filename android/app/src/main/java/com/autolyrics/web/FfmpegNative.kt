@@ -4,14 +4,15 @@ package com.autolyrics.web
  * FFmpeg LGPL integrado (arm64-v8a) desde el release
  * ffmpeg-lgpl-n9.1-arm64-v8a de Avielolv/ffmpeg-android-build.
  * Las .so y headers los descarga Gradle (tarea fetchFfmpeg) al compilar;
- * no viven en el repo. Hoy verifica carga y decodificadores disponibles;
- * la reproducción sigue con ExoPlayer hasta conectar el renderer.
+ * no viven en el repo. Fase 4: decodifica a WAV en caché los formatos
+ * que Android no abre y ese WAV lo reproduce ExoPlayer (DSP incluido).
  */
 object FfmpegNative {
     val available: Boolean = try {
         System.loadLibrary("avutil")
         System.loadLibrary("swresample")
         System.loadLibrary("avcodec")
+        System.loadLibrary("avformat")
         System.loadLibrary("ffmpeg_bridge")
         true
     } catch (e: UnsatisfiedLinkError) {
@@ -20,6 +21,18 @@ object FfmpegNative {
 
     private external fun nativeVersions(): String
     private external fun nativeHasDecoder(name: String): Boolean
+    private external fun nativeDecodeToWav(inPath: String, outPath: String): String
+
+    /** Extensiones que Android/ExoPlayer no suele abrir: van por FFmpeg. */
+    val ffmpegExtensions = setOf("ape", "wv", "tta", "dsf", "dff", "shn", "tak", "mka")
+
+    fun needsFfmpeg(path: String): Boolean =
+        path.substringAfterLast('.', "").lowercase() in ffmpegExtensions
+
+    /** Decodifica a WAV PCM16. Devuelve "OK ..." o el error. */
+    fun decodeToWav(inPath: String, outPath: String): String =
+        if (available) nativeDecodeToWav(inPath, outPath)
+        else "FFmpeg no disponible en este dispositivo"
 
     fun versions(): String =
         if (available) nativeVersions()
@@ -37,7 +50,7 @@ object FfmpegNative {
     const val LICENSE_NOTICE = """
 FFmpeg n9.1 (compilación LGPL para Android arm64-v8a)
 
-Esta app incluye las librerías libavcodec, libavutil y libswresample de
+Esta app incluye las librerías libavcodec, libavformat, libavutil y libswresample de
 FFmpeg, compiladas sin componentes GPL ni nonfree (LGPLv3) en el proyecto
 Avielolv/ffmpeg-android-build, release ffmpeg-lgpl-n9.1-arm64-v8a.
 
