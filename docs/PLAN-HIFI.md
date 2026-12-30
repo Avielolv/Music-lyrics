@@ -64,8 +64,22 @@ identidad propia; no se copia la interfaz ni el motor propietario de Poweramp.
    automático (desactivable); perfiles con nombre guardar/cargar/borrar
    y presets aplicables por perfil. La ruta es la probable según
    dispositivos conectados, no la que el mezclador eligió.
-6. **Avanzadas**: gapless, crossfade, ReplayGain, sleep timer, fades,
-   visualizador FFT/VU con datos reales, velocidad, Android Auto.
+6. **Avanzadas + letras incrustadas (hecha en código, 2026-12-29,
+   falta prueba en teléfono)**: letras incrustadas con parser propio
+   (ID3 USLT/SYLT, Vorbis LYRICS/UNSYNCEDLYRICS en FLAC/OGG/Opus,
+   ©lyr en MP4/M4A) con orden .lrc local > incrustadas > LRCLIB y
+   fuente visible en la UI; gapless de ExoPlayer; fundido entre
+   canciones configurable (baja/sube volumen con un solo reproductor,
+   sin solape real de dos pistas); ReplayGain por canción/álbum desde
+   etiquetas; sleep timer con fundido de apagado; fundido al
+   reproducir/pausar; visualizador FFT (1024 puntos, 24 bandas) y VU
+   con niveles reales del PCM; velocidad 0.5–2×; reanudación de cola
+   y posición; ajuste de sincronía de letras ±5 s. Android Auto:
+   MediaLibraryService con biblioteca navegable (raíz -> canciones)
+   y descriptor automotive; falta probarlo en coche/Android Auto
+   real. Límites: SYLT en frames MPEG no se sincroniza (solo ms),
+   MP4 con moov al final en archivos >12 MB puede no leerse por
+   Uri, ReplayGain positivo no pasa de volumen 1.0.
 
 ## Riesgos
 
