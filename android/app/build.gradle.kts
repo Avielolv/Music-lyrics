@@ -80,8 +80,7 @@ dependencies {
 
 // FFmpeg LGPL: descarga el release público de ffmpeg-android-build y deja
 // headers en src/main/cpp/ffmpeg/include y las .so en src/main/jniLibs.
-// Solo avcodec/avutil/swresample: avformat/avfilter dependen de libzmq.so,
-// que el paquete no incluye.
+// avcodec/avformat/avutil/swresample (paquete LGPL sin libzmq).
 val ffmpegZipUrl =
     "https://github.com/Avielolv/ffmpeg-android-build/releases/download/" +
         "ffmpeg-lgpl-n9.1-arm64-v8a/ffmpeg-lgpl-n9.1-arm64-v8a.zip"
@@ -96,7 +95,7 @@ val fetchFfmpeg by tasks.registering {
         URI(ffmpegZipUrl).toURL().openStream().use { input ->
             zipFile.outputStream().use { input.copyTo(it) }
         }
-        val wantedLibs = setOf("libavcodec.so", "libavutil.so", "libswresample.so")
+        val wantedLibs = setOf("libavcodec.so", "libavformat.so", "libavutil.so", "libswresample.so")
         ZipInputStream(zipFile.inputStream()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
