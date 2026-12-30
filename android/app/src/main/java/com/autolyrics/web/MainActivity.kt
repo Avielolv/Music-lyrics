@@ -105,6 +105,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -274,6 +275,73 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     var showSettings by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf<List<Song>>(emptyList()) }
 
+    // ── Fase 6: volumen (ReplayGain + fundidos), sleep timer, reanudación ──
+    val prefsStore = remember { PrefsStore(context) }
+    var baseVolume by remember { mutableStateOf(1f) }
+    var sleepRemainingMin by remember { mutableIntStateOf(0) }
+    var sleepJob by remember { mutableStateOf<Job?>(null) }
+    var fadeJob by remember { mutableStateOf<Job?>(null) }
+    var crossfadeDoneFor by remember { mutableStateOf<Long?>(null) }
+    var resumeRestored by remember { mutableStateOf(false) }
+
+    fun applyVolume(factor: Float) {
+        controller?.volume = (baseVolume * factor).coerceIn(0f, 1f)
+    }
+
+    fun fadeTo(target: Float, durationMs: Int, onDone: () -> Unit = {}) {
+        fadeJob?.cancel()
+        val c = controller ?: run { onDone(); return }
+        if (durationMs <= 0) {
+            c.volume = (baseVolume * target).coerceIn(0f, 1f)
+            onDone()
+            return
+        }
+        val start = if (baseVolume > 0f) c.volume / baseVolume else 1f
+        fadeJob = scope.launch {
+            val steps = maxOf(1, durationMs / 30)
+            for (i in 1..steps) {
+                val f = start + (target - start) * i / steps
+                c.volume = (baseVolume * f).coerceIn(0f, 1f)
+                delay(30)
+            }
+            onDone()
+        }
+    }
+
+    fun playPauseWithFade() {
+        val c = controller ?: return
+        if (c.isPlaying) {
+            fadeTo(0f, prefs.fadeMs) {
+                c.pause()
+                applyVolume(1f)
+            }
+        } else {
+            c.volume = 0f
+            c.play()
+            fadeTo(1f, prefs.fadeMs)
+        }
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        sleepRemainingMin = minutes
+        if (minutes <= 0) return
+        sleepJob = scope.launch {
+            var remainingSec = minutes * 60
+            while (remainingSec > 0) {
+                delay(1000)
+                remainingSec--
+                sleepRemainingMin = (remainingSec + 59) / 60
+            }
+            // Apagado con fundido de 10 s
+            fadeTo(0f, 10_000) {
+                controller?.pause()
+                applyVolume(1f)
+            }
+            sleepRemainingMin = 0
+        }
+    }
+
     DisposableEffect(controller) {
         val c = controller ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
@@ -299,14 +367,107 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         onDispose { c.removeListener(listener) }
     }
 
-    LaunchedEffect(controller, isPlaying, currentSong) {
+    LaunchedEffect(controller, isPlaying, currentSong, prefs.crossfadeSec, prefs.resumeEnabled, queue) {
+        var ticks = 0
         while (true) {
-            controller?.let {
-                positionMs = it.currentPosition.coerceAtLeast(0)
-                if (it.duration > 0) durationMs = it.duration
+            controller?.let { c ->
+                positionMs = c.currentPosition.coerceAtLeast(0)
+                if (c.duration > 0) durationMs = c.duration
+                // Fundido entre canciones: baja el volumen al final y
+                // lo sube al entrar la siguiente (un solo reproductor,
+                // sin solape real; gapless sigue siendo el de ExoPlayer).
+                val song = currentSong
+                if (prefs.crossfadeSec > 0 && c.isPlaying && song != null &&
+                    c.duration > 0 && c.hasNextMediaItem() &&
+                    crossfadeDoneFor != song.id
+                ) {
+                    val remaining = c.duration - c.currentPosition
+                    if (remaining in 1..(prefs.crossfadeSec * 1000L)) {
+                        crossfadeDoneFor = song.id
+                        fadeTo(0f, remaining.toInt().coerceAtLeast(200)) {
+                            // La siguiente ya entró o está por entrar
+                            fadeTo(1f, prefs.crossfadeSec * 1000)
+                        }
+                    }
+                }
+                // Guardar reanudación cada ~5 s
+                ticks++
+                if (prefs.resumeEnabled && ticks % 20 == 0 && queue.isNotEmpty()) {
+                    prefsStore.saveResume(
+                        queue.map { it.id },
+                        c.currentMediaItemIndex,
+                        c.currentPosition.coerceAtLeast(0),
+                    )
+                }
             }
             delay(250)
         }
+    }
+
+    // Velocidad de reproducción persistente
+    LaunchedEffect(controller, prefs.playbackSpeed) {
+        controller?.setPlaybackSpeed(prefs.playbackSpeed)
+    }
+
+    // ReplayGain: ganancia de las etiquetas incrustadas
+    LaunchedEffect(currentSong?.id, prefs.replayGainMode) {
+        val song = currentSong
+        baseVolume = if (song == null || prefs.replayGainMode == 0) {
+            1f
+        } else {
+            val tags = withContext(Dispatchers.IO) { readEmbeddedTags(context, song) }
+            val gainDb = if (prefs.replayGainMode == 2) {
+                tags.replayGainAlbumDb ?: tags.replayGainTrackDb
+            } else {
+                tags.replayGainTrackDb ?: tags.replayGainAlbumDb
+            }
+            if (gainDb == null) 1f
+            else Math.pow(10.0, gainDb / 20.0).toFloat().coerceIn(0.05f, 1f)
+        }
+        applyVolume(1f)
+    }
+
+    // Reanudación: restaurar cola y posición (en pausa) al abrir
+    LaunchedEffect(controller, songs, prefs.resumeEnabled) {
+        val c = controller ?: return@LaunchedEffect
+        if (!prefs.resumeEnabled || resumeRestored || songs.isEmpty()) {
+            return@LaunchedEffect
+        }
+        if (c.mediaItemCount > 0) {
+            resumeRestored = true
+            return@LaunchedEffect
+        }
+        val (ids, index, pos) = prefsStore.loadResume() ?: run {
+            resumeRestored = true
+            return@LaunchedEffect
+        }
+        val byId = songs.associateBy { it.id }
+        val restored = ids.mapNotNull { byId[it] }
+        if (restored.isEmpty()) {
+            resumeRestored = true
+            return@LaunchedEffect
+        }
+        queue = restored
+        val startIndex = index.coerceIn(0, restored.lastIndex)
+        val items = restored.map { song ->
+            MediaItem.Builder()
+                .setMediaId(song.id.toString())
+                .setUri(song.uri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(song.title)
+                        .setArtist(song.artist)
+                        .setAlbumTitle(song.album)
+                        .build(),
+                )
+                .build()
+        }
+        c.setMediaItems(items, startIndex, pos)
+        c.prepare()
+        c.setPlaybackSpeed(prefs.playbackSpeed)
+        currentSong = restored[startIndex]
+        positionMs = pos
+        resumeRestored = true
     }
 
     fun mediaItemFor(song: Song, uri: android.net.Uri): MediaItem =
@@ -339,6 +500,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                     }
                     c.setMediaItems(items, startIndex, 0)
                     c.prepare()
+                    c.setPlaybackSpeed(prefs.playbackSpeed)
                     c.play()
                 }
             }
@@ -359,7 +521,11 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         }
         c.setMediaItems(items, startIndex, 0)
         c.prepare()
+        c.setPlaybackSpeed(prefs.playbackSpeed)
+        crossfadeDoneFor = null
+        c.volume = 0f
         c.play()
+        fadeTo(1f, prefs.fadeMs)
         currentSong = list.getOrNull(startIndex)
         showPlayer = true
     }
@@ -405,11 +571,11 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             prefs = prefs,
             onPrefsChange = updatePrefs,
             onBack = { showPlayer = false },
-            onPlayPause = {
-                controller?.let { if (it.isPlaying) it.pause() else it.play() }
-            },
-            onNext = { controller?.seekToNextMediaItem() },
-            onPrevious = { controller?.seekToPreviousMediaItem() },
+            onPlayPause = { playPauseWithFade() },
+            onNext = { crossfadeDoneFor = null; controller?.seekToNextMediaItem() },
+            onPrevious = { crossfadeDoneFor = null; controller?.seekToPreviousMediaItem() },
+            sleepRemainingMin = sleepRemainingMin,
+            onSleepTimer = { startSleepTimer(it) },
             onSeek = { controller?.seekTo(it) },
             onToggleShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
             onCycleRepeat = {
@@ -450,9 +616,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                         song = currentSong!!,
                         isPlaying = isPlaying,
                         onClick = { showPlayer = true },
-                        onPlayPause = {
-                            controller?.let { if (it.isPlaying) it.pause() else it.play() }
-                        },
+                        onPlayPause = { playPauseWithFade() },
                         onNext = { controller?.seekToNextMediaItem() },
                     )
                 }
