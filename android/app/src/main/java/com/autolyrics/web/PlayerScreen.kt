@@ -874,6 +874,25 @@ fun FolderSelectionDialog(
 }
 
 @Composable
+private fun dspSlider(
+    label: String,
+    value: Int,
+    range: ClosedFloatingPointRange<Float>,
+    format: (Int) -> String,
+    onChange: (Int) -> Unit,
+) {
+    Text(
+        "$label: ${format(value)}",
+        style = MaterialTheme.typography.titleSmall,
+    )
+    Slider(
+        value = value.toFloat(),
+        onValueChange = { onChange(it.toInt()) },
+        valueRange = range,
+    )
+}
+
+@Composable
 fun EqualizerDialog(
     prefs: Prefs,
     onDismiss: () -> Unit,
@@ -903,6 +922,83 @@ fun EqualizerDialog(
                         onCheckedChange = { update(prefs.copy(eqEnabled = it)) },
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Motor DSP propio (C++)", style = MaterialTheme.typography.titleSmall)
+                    Switch(
+                        checked = prefs.dspEnabled,
+                        onCheckedChange = {
+                            update(prefs.copy(dspEnabled = it, eqEnabled = true))
+                        },
+                    )
+                }
+                Text(
+                    if (prefs.dspEnabled) {
+                        "Procesamiento propio en tiempo real: EQ gráfico/paramétrico " +
+                            "real con biquads, shelves, balance, ancho estéreo, " +
+                            "crossfeed, compresor y limitador. Los efectos del " +
+                            "sistema quedan apagados para no duplicar."
+                    } else {
+                        "Apagado: se usan los efectos del sistema Android."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (prefs.dspEnabled) {
+                    dspSlider("Preamp DSP", prefs.dspPreampMb, -1500f..1500f,
+                        { "${if (it > 0) "+" else ""}${it / 100} dB" }) {
+                        update(prefs.copy(eqEnabled = true, dspPreampMb = it))
+                    }
+                    dspSlider("Graves (shelf)", prefs.dspBassMb, -1200f..1200f,
+                        { "${if (it > 0) "+" else ""}${it / 100} dB" }) {
+                        update(prefs.copy(eqEnabled = true, dspBassMb = it))
+                    }
+                    dspSlider("Agudos (shelf)", prefs.dspTrebleMb, -1200f..1200f,
+                        { "${if (it > 0) "+" else ""}${it / 100} dB" }) {
+                        update(prefs.copy(eqEnabled = true, dspTrebleMb = it))
+                    }
+                    dspSlider("Balance", prefs.dspBalance, -100f..100f,
+                        { if (it == 0) "centro" else if (it < 0) "izquierda ${-it}%" else "derecha $it%" }) {
+                        update(prefs.copy(eqEnabled = true, dspBalance = it))
+                    }
+                    dspSlider("Ancho estéreo", prefs.dspWidth, 0f..200f,
+                        { "$it%" }) {
+                        update(prefs.copy(eqEnabled = true, dspWidth = it))
+                    }
+                    dspSlider("Crossfeed (audífonos)", prefs.dspCrossfeed, 0f..100f,
+                        { "$it%" }) {
+                        update(prefs.copy(eqEnabled = true, dspCrossfeed = it))
+                    }
+                    dspSlider("Compresor suave", prefs.dspCompressor, 0f..100f,
+                        { "$it%" }) {
+                        update(prefs.copy(eqEnabled = true, dspCompressor = it))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Limitador anti-clipping", style = MaterialTheme.typography.titleSmall)
+                        Switch(
+                            checked = prefs.dspLimiter,
+                            onCheckedChange = { update(prefs.copy(dspLimiter = it)) },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Normalización automática", style = MaterialTheme.typography.titleSmall)
+                        Switch(
+                            checked = prefs.dspNormalize,
+                            onCheckedChange = { update(prefs.copy(dspNormalize = it)) },
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !prefs.eqParametric,
@@ -927,9 +1023,15 @@ fun EqualizerDialog(
                 }
                 if (prefs.eqParametric) {
                     Text(
-                        "Curva paramétrica: frecuencia, ganancia y Q por punto. " +
-                            "Android no deja mover las bandas del sistema, así que " +
-                            "la curva se traduce a las bandas reales del dispositivo.",
+                        if (prefs.dspEnabled) {
+                            "Curva paramétrica real: cada punto es un filtro biquad " +
+                                "del motor DSP propio, sin pasar por las bandas del sistema."
+                        } else {
+                            "Curva paramétrica: frecuencia, ganancia y Q por punto. " +
+                                "Con los efectos del sistema la curva se traduce a " +
+                                "las bandas del dispositivo; activa el motor DSP " +
+                                "propio para filtros reales."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
