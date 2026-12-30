@@ -133,15 +133,23 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
     val dark = when (prefs.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
     val seed = SeedColors[prefs.seedIndex.coerceIn(0, SeedColors.lastIndex)]
-    val colorScheme = when {
+    val baseScheme = when {
         prefs.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> darkColorScheme(primary = seed)
         else -> lightColorScheme(primary = seed)
     }
+    // AMOLED: negro puro de fondo para pantallas OLED, acentos intactos.
+    val colorScheme = if (prefs.themeMode == ThemeMode.AMOLED) {
+        baseScheme.copy(
+            background = androidx.compose.ui.graphics.Color.Black,
+            surface = androidx.compose.ui.graphics.Color.Black,
+            surfaceVariant = androidx.compose.ui.graphics.Color(0xFF141414),
+        )
+    } else baseScheme
     val fontFamily = when (prefs.fontStyle) {
         1 -> androidx.compose.ui.text.font.FontFamily.Serif
         2 -> androidx.compose.ui.text.font.FontFamily.Monospace
@@ -547,7 +555,7 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, round: Boolean = false) {
     LaunchedEffect(song.id) {
         bitmap = withContext(Dispatchers.IO) { loadArtwork(context, song, 256) }
     }
-    val shape = if (round) CircleShape else RoundedCornerShape(8.dp)
+    val shape = if (round) CircleShape else RoundedCornerShape(14.dp)
     Box(
         modifier = modifier.clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
