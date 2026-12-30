@@ -1,0 +1,56 @@
+# Plan Hi-Fi de Music-lyrics
+
+App gratuita, sin publicidad ni compras. Inspiración Poweramp + Material 3,
+identidad propia; no se copia la interfaz ni el motor propietario de Poweramp.
+
+## Estado auditado (2026-12-29, commit ca2afdb)
+
+- Kotlin + Jetpack Compose Material 3, Media3/ExoPlayer con
+  MediaSessionService (fondo + notificación), minSdk 29, solo arm64-v8a.
+- Biblioteca MediaStore: canciones/carpetas/álbumes/artistas, buscador,
+  carpetas elegibles/apartables persistentes.
+- Letras LRCLIB sincronizadas sobre la portada, parser LRC, auto-scroll,
+  toque en línea para saltar.
+- AudioFx sobre android.media.audiofx: EQ gráfico por bandas del
+  dispositivo, paramétrico traducido a esas bandas (no DSP propio),
+  bass/virtualizer/preamp, presets.
+- Fidelity: fuente/salida/resampling reales; lo que Android no expone se
+  marca "No disponible". No se afirma hi-res con resampling.
+- FFmpeg 9.1 LGPL (sin GPL/nonfree) descargado en Gradle, puente JNI que
+  carga avcodec/avutil/swresample y lista decodificadores. Aún NO
+  decodifica la reproducción. libavformat depende de libzmq ausente en el
+  paquete LGPL actual.
+- Preferencias SharedPreferences: tema, Material You, colores semilla,
+  tipografía, botones, esquinas, portada, carpetas, EQ.
+
+## Fases
+
+1. **Rediseño visual (esta fase)**: Now Playing con fondo dinámico/AMOLED,
+   portada con sombra y esquinas, controles circulares, badge de fidelidad
+   real, biblioteca y mini-reproductor pulidos, animaciones. Sin tocar DSP
+   ni decodificación.
+2. **Personalización extrema**: editor de colores RGB/HEX, fondos,
+   transparencia/desenfoque, tamaño de controles, diseños alternativos,
+   gestos, perfiles exportables/importables. Todo persistente.
+3. **DSP propio en C++ (JNI)**: AudioProcessor de Media3 con biquads:
+   EQ gráfico y paramétrico reales, preamp, bass/treble, compresor,
+   limitador, stereo width, crossfeed, balance, normalización,
+   anti-clipping. Sustituye audiofx solo cuando compile y se pruebe.
+4. **FFmpeg real**: recompilar LGPL sin libzmq o incluirla; renderer
+   Media3 o decodificación PCM propia para formatos que Android no abre
+   (FLAC/ALAC/APE/WavPack/TTA/DSD según prueba real, sin prometer antes).
+5. **Perfiles por salida**: altavoz, cable, Bluetooth, DAC USB, con
+   presets y perfiles propios.
+6. **Avanzadas**: gapless, crossfade, ReplayGain, sleep timer, fades,
+   visualizador FFT/VU con datos reales, velocidad, Android Auto.
+
+## Riesgos
+
+- APIs ocultas de Android (códec Bluetooth) rompen compilación: usar
+  reflexión o marcar no disponible.
+- Salida bit-perfect no es posible en una app normal sin DAC USB/UAC o
+  APIs del fabricante; no prometerla.
+- Cada fase debe compilar en CI y probarse en el teléfono antes de la
+  siguiente; compilado no es probado.
+- Licencias: solo LGPL/permisivas; la variante FFmpeg full nonfree nunca
+  entra en la app.
