@@ -947,6 +947,109 @@ fun EqualizerDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Fase 5: perfiles por salida
+                val profileContext = androidx.compose.ui.platform.LocalContext.current
+                val profileStore = remember { AudioProfileStore(profileContext) }
+                var autoSwitch by remember { mutableStateOf(profileStore.autoSwitch) }
+                var customNames by remember { mutableStateOf(profileStore.customNames()) }
+                var newProfileName by remember { mutableStateOf("") }
+                val currentOutput = remember { OutputDetector.current(profileContext) }
+                Text(
+                    "Perfiles por salida · ahora: ${currentOutput.label}",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Cambiar perfil al cambiar salida")
+                    Switch(
+                        checked = autoSwitch,
+                        onCheckedChange = {
+                            autoSwitch = it
+                            profileStore.autoSwitch = it
+                            if (it) update(OutputDetector.syncProfile(profileContext))
+                        },
+                    )
+                }
+                Text(
+                    "Cada salida guarda su EQ y DSP. Al conectar audífonos, " +
+                        "Bluetooth o DAC USB se carga su perfil solo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutputKind.entries.forEach { kind ->
+                        FilterChip(
+                            selected = kind == currentOutput,
+                            onClick = {
+                                // Guardar en esa salida el ajuste actual, o
+                                // cargar el suyo si ya tenía uno guardado.
+                                val saved = profileStore.profileFor(kind)
+                                if (saved != null && kind != currentOutput) {
+                                    update(prefs.withAudioProfile(saved))
+                                } else {
+                                    profileStore.saveFor(kind, prefs.toAudioProfile())
+                                }
+                            },
+                            label = {
+                                Text(
+                                    kind.label +
+                                        if (profileStore.profileFor(kind) != null) " ✓" else "",
+                                )
+                            },
+                        )
+                    }
+                }
+                if (customNames.isNotEmpty()) {
+                    Text("Mis perfiles", style = MaterialTheme.typography.titleSmall)
+                    customNames.forEach { name ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(name)
+                            Row {
+                                TextButton(onClick = {
+                                    profileStore.customProfile(name)?.let {
+                                        update(prefs.withAudioProfile(it))
+                                    }
+                                }) { Text("Cargar") }
+                                TextButton(onClick = {
+                                    profileStore.deleteCustom(name)
+                                    customNames = profileStore.customNames()
+                                }) { Text("Borrar") }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = newProfileName,
+                        onValueChange = { newProfileName = it },
+                        label = { Text("Nombre del perfil") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            val name = newProfileName.trim()
+                            if (name.isNotEmpty()) {
+                                profileStore.saveCustom(name, prefs.toAudioProfile())
+                                customNames = profileStore.customNames()
+                                newProfileName = ""
+                            }
+                        },
+                    ) { Text("Guardar") }
+                }
                 if (prefs.dspEnabled) {
                     dspSlider("Preamp DSP", prefs.dspPreampMb, -1500f..1500f,
                         { "${if (it > 0) "+" else ""}${it / 100} dB" }) {
