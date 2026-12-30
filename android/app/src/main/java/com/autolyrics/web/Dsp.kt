@@ -43,6 +43,8 @@ object DspNative {
         compAmount: Float,
         limiter: Boolean,
         normalize: Boolean,
+        firEnabled: Boolean,
+        firCutoffHz: Float,
     )
     external fun nativeProcess(buffer: ByteBuffer, bytes: Int, isFloat: Boolean)
     external fun nativeReset()
@@ -84,6 +86,8 @@ object DspNative {
             compAmount = prefs.dspCompressor / 100f,
             limiter = prefs.dspLimiter,
             normalize = prefs.dspNormalize,
+            firEnabled = prefs.dspFirEnabled,
+            firCutoffHz = prefs.dspFirCutoffKhz * 1000f,
         )
     }
 }
