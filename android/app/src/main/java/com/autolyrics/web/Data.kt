@@ -121,7 +121,15 @@ fun loadArtwork(context: Context, song: Song, sizePx: Int = 512): Bitmap? {
 
 // ── Letras (LRCLIB) ──────────────────────────────────────────────────────────
 
-data class LyricLine(val timeMs: Long, val text: String)
+data class LyricWord(val timeMs: Long, val text: String)
+
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    // Marcas por palabra (LRC mejorado <mm:ss.xx>palabra); vacío si la
+    // fuente solo trae marcas por línea: no se finge sincronía por palabra.
+    val words: List<LyricWord> = emptyList(),
+)
 
 enum class LyricsSource(val label: String) {
     LOCAL("Archivo .lrc local"),
@@ -161,16 +169,32 @@ private fun httpGetJson(url: String): String? {
 
 fun parseLrc(lrc: String): List<LyricLine> {
     val regex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    val wordRegex = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
+    // Etiqueta [offset:±ms] del propio LRC: desplaza todas las marcas.
+    val offsetMs = Regex("""(?i)\[offset:\s*([+-]?\d+)\s*]""")
+        .find(lrc)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    fun stamp(m: MatchResult): Long {
+        val min = m.groupValues[1].toLong()
+        val sec = m.groupValues[2].toLong()
+        val frac = m.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+        return ((min * 60 + sec) * 1000 + frac + offsetMs).coerceAtLeast(0)
+    }
     val lines = mutableListOf<LyricLine>()
     for (raw in lrc.lineSequence()) {
         val matches = regex.findAll(raw).toList()
         if (matches.isEmpty()) continue
-        val text = raw.replace(regex, "").trim()
+        val body = raw.replace(regex, "")
+        // Palabras con marca <mm:ss.xx>texto (LRC mejorado / karaoke).
+        val wordMatches = wordRegex.findAll(body).toList()
+        val words = wordMatches.mapIndexed { i, m ->
+            val end = wordMatches.getOrNull(i + 1)?.range?.first ?: body.length
+            LyricWord(stamp(m), body.substring(m.range.last + 1, end))
+        }.filter { it.text.isNotEmpty() }
+        val text = body.replace(wordRegex, "").trim()
         for (m in matches) {
-            val min = m.groupValues[1].toLong()
-            val sec = m.groupValues[2].toLong()
-            val frac = m.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
-            lines += LyricLine((min * 60 + sec) * 1000 + frac, text)
+            // Con varias marcas de línea (estribillo repetido) las de
+            // palabra solo valen para la primera: no se reutilizan mal.
+            lines += LyricLine(stamp(m), text, if (matches.size == 1) words else emptyList())
         }
     }
     return lines.sortedBy { it.timeMs }
@@ -390,7 +414,29 @@ data class Prefs(
     val replayGainMode: Int = 0, // 0 apagado, 1 por canción, 2 por álbum
     val fadeMs: Int = 300, // fundido al reproducir/pausar, 0 = directo
     val playbackSpeed: Float = 1.0f,
-    val lyricsOffsetMs: Int = 0, // ajuste fino de sincronía de letras
+    val lyricsOffsetMs: Int = 0, // ajuste fino global; el de cada canción manda
+    // ── Etapa 2: letras (Modo 1 inmersivo por defecto) ──────────────────
+    // 0 karaoke clásico, 1 inmersivo, 2 lectura, 3 minimalista, 4 cine,
+    // 5 pantalla completa, 6 por palabra (solo si hay marcas por palabra)
+    val lyricsMode: Int = 1,
+    val lyricsCurrentSp: Float = 40f, // línea actual, enorme
+    val lyricsPrevSp: Float = 24f,
+    val lyricsNextSp: Float = 26f,
+    val lyricsWeight: Int = 700, // 400..900
+    val lyricsLineSpacing: Float = 1.15f, // multiplicador del interlineado
+    val lyricsAlign: Int = 0, // 0 izquierda, 1 centro, 2 derecha
+    val lyricsMarginDp: Int = 24,
+    val lyricsColorCurrent: Int = 0xFFFFFFFF.toInt(),
+    val lyricsColorPrev: Int = 0x8CFFFFFF.toInt(),
+    val lyricsColorNext: Int = 0xB3FFFFFF.toInt(),
+    val lyricsColorHighlight: Int = 0xFFD0BCFF.toInt(), // palabra cantada
+    val lyricsShadow: Boolean = true,
+    val lyricsOutline: Boolean = false,
+    val lyricsPinchZoom: Boolean = true, // pellizcar = tamaño
+    val lyricsSwipeSong: Boolean = true, // deslizar = cambiar canción
+    val lyricsDoubleTapPause: Boolean = true,
+    val lyricsTapControls: Boolean = true, // tocar = mostrar/ocultar controles
+    val lyricsAutoHideControls: Boolean = true, // pantalla casi completa
     val visualizerEnabled: Boolean = true,
     val resumeEnabled: Boolean = true,
 )
@@ -455,6 +501,25 @@ class PrefsStore(context: Context) {
         fadeMs = sp.getInt("fadeMs", 300).coerceIn(0, 2000),
         playbackSpeed = sp.getFloat("playbackSpeed", 1.0f).coerceIn(0.5f, 2.0f),
         lyricsOffsetMs = sp.getInt("lyricsOffsetMs", 0).coerceIn(-5000, 5000),
+        lyricsMode = sp.getInt("lyricsMode", 1).coerceIn(0, 6),
+        lyricsCurrentSp = sp.getFloat("lyricsCurrentSp", 40f).coerceIn(16f, 72f),
+        lyricsPrevSp = sp.getFloat("lyricsPrevSp", 24f).coerceIn(12f, 48f),
+        lyricsNextSp = sp.getFloat("lyricsNextSp", 26f).coerceIn(12f, 48f),
+        lyricsWeight = sp.getInt("lyricsWeight", 700).coerceIn(400, 900),
+        lyricsLineSpacing = sp.getFloat("lyricsLineSpacing", 1.15f).coerceIn(0.9f, 1.8f),
+        lyricsAlign = sp.getInt("lyricsAlign", 0).coerceIn(0, 2),
+        lyricsMarginDp = sp.getInt("lyricsMarginDp", 24).coerceIn(0, 64),
+        lyricsColorCurrent = sp.getInt("lyricsColorCurrent", 0xFFFFFFFF.toInt()),
+        lyricsColorPrev = sp.getInt("lyricsColorPrev", 0x8CFFFFFF.toInt()),
+        lyricsColorNext = sp.getInt("lyricsColorNext", 0xB3FFFFFF.toInt()),
+        lyricsColorHighlight = sp.getInt("lyricsColorHighlight", 0xFFD0BCFF.toInt()),
+        lyricsShadow = sp.getBoolean("lyricsShadow", true),
+        lyricsOutline = sp.getBoolean("lyricsOutline", false),
+        lyricsPinchZoom = sp.getBoolean("lyricsPinchZoom", true),
+        lyricsSwipeSong = sp.getBoolean("lyricsSwipeSong", true),
+        lyricsDoubleTapPause = sp.getBoolean("lyricsDoubleTapPause", true),
+        lyricsTapControls = sp.getBoolean("lyricsTapControls", true),
+        lyricsAutoHideControls = sp.getBoolean("lyricsAutoHideControls", true),
         visualizerEnabled = sp.getBoolean("visualizerEnabled", true),
         resumeEnabled = sp.getBoolean("resumeEnabled", true),
     )
@@ -510,9 +575,43 @@ class PrefsStore(context: Context) {
             .putInt("fadeMs", prefs.fadeMs)
             .putFloat("playbackSpeed", prefs.playbackSpeed)
             .putInt("lyricsOffsetMs", prefs.lyricsOffsetMs)
+            .putInt("lyricsMode", prefs.lyricsMode)
+            .putFloat("lyricsCurrentSp", prefs.lyricsCurrentSp)
+            .putFloat("lyricsPrevSp", prefs.lyricsPrevSp)
+            .putFloat("lyricsNextSp", prefs.lyricsNextSp)
+            .putInt("lyricsWeight", prefs.lyricsWeight)
+            .putFloat("lyricsLineSpacing", prefs.lyricsLineSpacing)
+            .putInt("lyricsAlign", prefs.lyricsAlign)
+            .putInt("lyricsMarginDp", prefs.lyricsMarginDp)
+            .putInt("lyricsColorCurrent", prefs.lyricsColorCurrent)
+            .putInt("lyricsColorPrev", prefs.lyricsColorPrev)
+            .putInt("lyricsColorNext", prefs.lyricsColorNext)
+            .putInt("lyricsColorHighlight", prefs.lyricsColorHighlight)
+            .putBoolean("lyricsShadow", prefs.lyricsShadow)
+            .putBoolean("lyricsOutline", prefs.lyricsOutline)
+            .putBoolean("lyricsPinchZoom", prefs.lyricsPinchZoom)
+            .putBoolean("lyricsSwipeSong", prefs.lyricsSwipeSong)
+            .putBoolean("lyricsDoubleTapPause", prefs.lyricsDoubleTapPause)
+            .putBoolean("lyricsTapControls", prefs.lyricsTapControls)
+            .putBoolean("lyricsAutoHideControls", prefs.lyricsAutoHideControls)
             .putBoolean("visualizerEnabled", prefs.visualizerEnabled)
             .putBoolean("resumeEnabled", prefs.resumeEnabled)
             .apply()
+    }
+
+    // Etapa 2: offset fino de letras por canción (ms). Sin valor propio
+    // se usa el global de Prefs.lyricsOffsetMs.
+    fun lyricsOffsetFor(songId: Long): Int? =
+        if (sp.contains("lyricsOffset_$songId")) {
+            sp.getInt("lyricsOffset_$songId", 0).coerceIn(-10000, 10000)
+        } else null
+
+    fun saveLyricsOffset(songId: Long, offsetMs: Int) {
+        sp.edit().putInt("lyricsOffset_$songId", offsetMs.coerceIn(-10000, 10000)).apply()
+    }
+
+    fun clearLyricsOffset(songId: Long) {
+        sp.edit().remove("lyricsOffset_$songId").apply()
     }
 
     // Reanudación (Fase 6): última cola, canción y posición.
@@ -554,6 +653,17 @@ fun Prefs.toProfileJson(): String = JSONObject().apply {
     put("animationMode", animationMode); put("swipeGestures", swipeGestures)
     put("doubleTapGesture", doubleTapGesture); put("libraryGrid", libraryGrid)
     put("libraryCoverSize", libraryCoverSize)
+    put("lyricsMode", lyricsMode); put("lyricsCurrentSp", lyricsCurrentSp.toDouble())
+    put("lyricsPrevSp", lyricsPrevSp.toDouble()); put("lyricsNextSp", lyricsNextSp.toDouble())
+    put("lyricsWeight", lyricsWeight); put("lyricsLineSpacing", lyricsLineSpacing.toDouble())
+    put("lyricsAlign", lyricsAlign); put("lyricsMarginDp", lyricsMarginDp)
+    put("lyricsColorCurrent", lyricsColorCurrent); put("lyricsColorPrev", lyricsColorPrev)
+    put("lyricsColorNext", lyricsColorNext); put("lyricsColorHighlight", lyricsColorHighlight)
+    put("lyricsShadow", lyricsShadow); put("lyricsOutline", lyricsOutline)
+    put("lyricsPinchZoom", lyricsPinchZoom); put("lyricsSwipeSong", lyricsSwipeSong)
+    put("lyricsDoubleTapPause", lyricsDoubleTapPause)
+    put("lyricsTapControls", lyricsTapControls)
+    put("lyricsAutoHideControls", lyricsAutoHideControls)
 }.toString(2)
 
 fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
@@ -580,5 +690,24 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
         doubleTapGesture = o.optBoolean("doubleTapGesture", doubleTapGesture),
         libraryGrid = o.optBoolean("libraryGrid", libraryGrid),
         libraryCoverSize = o.optInt("libraryCoverSize", libraryCoverSize).coerceIn(0, 2),
+        lyricsMode = o.optInt("lyricsMode", lyricsMode).coerceIn(0, 6),
+        lyricsCurrentSp = o.optDouble("lyricsCurrentSp", lyricsCurrentSp.toDouble()).toFloat().coerceIn(16f, 72f),
+        lyricsPrevSp = o.optDouble("lyricsPrevSp", lyricsPrevSp.toDouble()).toFloat().coerceIn(12f, 48f),
+        lyricsNextSp = o.optDouble("lyricsNextSp", lyricsNextSp.toDouble()).toFloat().coerceIn(12f, 48f),
+        lyricsWeight = o.optInt("lyricsWeight", lyricsWeight).coerceIn(400, 900),
+        lyricsLineSpacing = o.optDouble("lyricsLineSpacing", lyricsLineSpacing.toDouble()).toFloat().coerceIn(0.9f, 1.8f),
+        lyricsAlign = o.optInt("lyricsAlign", lyricsAlign).coerceIn(0, 2),
+        lyricsMarginDp = o.optInt("lyricsMarginDp", lyricsMarginDp).coerceIn(0, 64),
+        lyricsColorCurrent = o.optInt("lyricsColorCurrent", lyricsColorCurrent),
+        lyricsColorPrev = o.optInt("lyricsColorPrev", lyricsColorPrev),
+        lyricsColorNext = o.optInt("lyricsColorNext", lyricsColorNext),
+        lyricsColorHighlight = o.optInt("lyricsColorHighlight", lyricsColorHighlight),
+        lyricsShadow = o.optBoolean("lyricsShadow", lyricsShadow),
+        lyricsOutline = o.optBoolean("lyricsOutline", lyricsOutline),
+        lyricsPinchZoom = o.optBoolean("lyricsPinchZoom", lyricsPinchZoom),
+        lyricsSwipeSong = o.optBoolean("lyricsSwipeSong", lyricsSwipeSong),
+        lyricsDoubleTapPause = o.optBoolean("lyricsDoubleTapPause", lyricsDoubleTapPause),
+        lyricsTapControls = o.optBoolean("lyricsTapControls", lyricsTapControls),
+        lyricsAutoHideControls = o.optBoolean("lyricsAutoHideControls", lyricsAutoHideControls),
     )
 }.getOrNull()

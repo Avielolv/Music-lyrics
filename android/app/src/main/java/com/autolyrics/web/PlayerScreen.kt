@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -112,8 +113,25 @@ fun PlayerScreen(
     var lyrics by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
     var loadingLyrics by remember(song.id) { mutableStateOf(false) }
     var showManualLyrics by remember { mutableStateOf(false) }
-
     val lyricsContext = androidx.compose.ui.platform.LocalContext.current
+    // Etapa 2: pantalla casi completa en letras (controles ocultos) y
+    // offset fino guardado por canción; si no tiene, manda el global.
+    var controlsVisible by remember { mutableStateOf(true) }
+    val prefsStore = remember(lyricsContext) { PrefsStore(lyricsContext) }
+    var songOffsetMs by remember(song.id) {
+        mutableStateOf(prefsStore.lyricsOffsetFor(song.id) ?: prefs.lyricsOffsetMs)
+    }
+    LaunchedEffect(showLyrics, controlsVisible, prefs.lyricsMode,
+        prefs.lyricsAutoHideControls, prefs.lyricsTapControls) {
+        if (showLyrics && controlsVisible && prefs.lyricsTapControls &&
+            (prefs.lyricsMode == 5 ||
+                (prefs.lyricsAutoHideControls && prefs.lyricsMode in listOf(1, 4, 5, 6)))
+        ) {
+            delay(3500)
+            controlsVisible = false
+        }
+    }
+
     LaunchedEffect(song.id, showLyrics) {
         if (showLyrics && lyrics == null && !loadingLyrics) {
             loadingLyrics = true
@@ -125,7 +143,7 @@ fun PlayerScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
+            if (controlsVisible || !showLyrics) TopAppBar(
                 title = { Text("Reproduciendo", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -154,8 +172,8 @@ fun PlayerScreen(
                     },
                 )
                 .then(
-                    if (prefs.swipeGestures || prefs.doubleTapGesture) {
-                        Modifier.pointerInput(prefs.swipeGestures, prefs.doubleTapGesture) {
+                    if (!showLyrics && (prefs.swipeGestures || prefs.doubleTapGesture)) {
+                        Modifier.pointerInput(showLyrics, prefs.swipeGestures, prefs.doubleTapGesture) {
                             if (prefs.doubleTapGesture) {
                                 detectTapGestures(onDoubleTap = { onPlayPause() })
                             }
@@ -195,7 +213,10 @@ fun PlayerScreen(
             }
         Column(
             modifier = Modifier.padding(padding).fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 8.dp),
+                .padding(
+                    horizontal = if (showLyrics && !controlsVisible) 0.dp else 24.dp,
+                    vertical = if (showLyrics && !controlsVisible) 0.dp else 8.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // La portada y las letras ocupan el mismo lugar: al mostrar las
@@ -208,19 +229,33 @@ fun PlayerScreen(
                     if (lyricsMode) {
                       Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {
-                        LyricsView(
+                        LyricsStage2View(
+                            song = song,
                             lyrics = lyrics,
                             loading = loadingLyrics,
-                            positionMs = positionMs + prefs.lyricsOffsetMs,
-                            fontScale = prefs.lyricsFontScale,
-                            offsetMs = prefs.lyricsOffsetMs,
+                            positionMs = positionMs,
+                            prefs = prefs,
+                            offsetMs = songOffsetMs,
+                            controlsVisible = controlsVisible,
                             onOffsetChange = {
-                                onPrefsChange(prefs.copy(lyricsOffsetMs = it))
+                                songOffsetMs = it
+                                prefsStore.saveLyricsOffset(song.id, it)
                             },
-                            onLineClick = { onSeek((it - prefs.lyricsOffsetMs).coerceAtLeast(0)) },
+                            onOffsetReset = {
+                                prefsStore.clearLyricsOffset(song.id)
+                                songOffsetMs = prefs.lyricsOffsetMs
+                            },
+                            onPrefsChange = onPrefsChange,
+                            onLineClick = {
+                                onSeek((it - songOffsetMs).coerceAtLeast(0))
+                            },
+                            onNext = onNext,
+                            onPrevious = onPrevious,
+                            onPlayPause = onPlayPause,
+                            onToggleControls = { controlsVisible = !controlsVisible },
                         )
                         }
-                        TextButton(onClick = { showManualLyrics = true },
+                        if (controlsVisible) TextButton(onClick = { showManualLyrics = true },
                             modifier = Modifier.align(Alignment.CenterHorizontally)) {
                             Text("Buscar letra manualmente / guardar .lrc")
                         }
@@ -250,6 +285,7 @@ fun PlayerScreen(
                 }
             }
 
+            if (controlsVisible || !showLyrics) {
             Spacer(Modifier.height(16.dp))
             Text(
                 song.title,
@@ -403,7 +439,11 @@ fun PlayerScreen(
             )
             FilterChip(
                 selected = showLyrics,
-                onClick = { showLyrics = !showLyrics },
+                onClick = {
+                    showLyrics = !showLyrics
+                    controlsVisible = !showLyrics ||
+                        !(prefs.lyricsMode == 5 && prefs.lyricsTapControls)
+                },
                 label = { Text(if (showLyrics) "Ver portada" else "Ver letras") },
                 leadingIcon = {
                     Icon(Icons.Filled.Lyrics, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -411,6 +451,7 @@ fun PlayerScreen(
             )
             }
             Spacer(Modifier.height(12.dp))
+            } // fin bloque de controles
         }
         }
     }
@@ -706,7 +747,8 @@ fun AdvancedDialog(
                     )
                 }
                 Text(
-                    "Ajuste de sincronía de letras: ${prefs.lyricsOffsetMs} ms",
+                    "Sincronía de letras global: ${prefs.lyricsOffsetMs} ms " +
+                        "(cada canción puede tener la suya en Aa)",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Slider(
@@ -721,105 +763,6 @@ fun AdvancedDialog(
             TextButton(onClick = onDismiss) { Text("Cerrar") }
         },
     )
-}
-
-@Composable
-private fun LyricsView(
-    lyrics: LyricsResult?,
-    loading: Boolean,
-    positionMs: Long,
-    fontScale: Float,
-    offsetMs: Int = 0,
-    onOffsetChange: (Int) -> Unit = {},
-    onLineClick: (Long) -> Unit,
-) {
-    when {
-        loading || lyrics == null -> CircularProgressIndicator()
-        lyrics is LyricsResult.Instrumental ->
-            Text("Canción instrumental 🎵", textAlign = TextAlign.Center)
-        lyrics is LyricsResult.NotFound -> Text(
-            "No hay letras incrustadas ni en LRCLIB para esta canción.",
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        lyrics is LyricsResult.Plain -> Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(vertical = 16.dp),
-        ) {
-            Text(
-                "Fuente: ${lyrics.source.label}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            )
-            Text(
-                lyrics.text,
-                fontSize = (18 * fontScale).sp,
-                lineHeight = (28 * fontScale).sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        lyrics is LyricsResult.Synced -> {
-            val lines = lyrics.lines
-            val currentIndex = remember(lines, positionMs) {
-                lines.indexOfLast { it.timeMs <= positionMs }
-            }
-            val listState = rememberLazyListState()
-            LaunchedEffect(currentIndex) {
-                if (currentIndex >= 0) {
-                    listState.animateScrollToItem(
-                        index = currentIndex,
-                        scrollOffset = -listState.layoutInfo.viewportSize.height / 3,
-                    )
-                }
-            }
-            Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Fuente: ${lyrics.source.label}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        onOffsetChange((offsetMs - 250).coerceAtLeast(-5000))
-                    }) { Text("-0.25s") }
-                    Text("${offsetMs}ms", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = {
-                        onOffsetChange((offsetMs + 250).coerceAtMost(5000))
-                    }) { Text("+0.25s") }
-                }
-            }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                itemsIndexed(lines) { index, line ->
-                    val isCurrent = index == currentIndex
-                    Text(
-                        text = line.text.ifBlank { "♪" },
-                        fontSize = ((if (isCurrent) 22 else 18) * fontScale).sp,
-                        lineHeight = ((if (isCurrent) 30 else 26) * fontScale).sp,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isCurrent) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable { onLineClick(line.timeMs) }
-                            .padding(vertical = 6.dp, horizontal = 8.dp),
-                    )
-                }
-            }
-            }
-        }
-    }
 }
 
 @Composable
@@ -960,13 +903,14 @@ fun SettingsDialog(
                 }
 
                 Text(
-                    "Tamaño de la letra de las letras: ${(prefs.lyricsFontScale * 100).toInt()}%",
+                    "Tamaño general de las letras: ${(prefs.lyricsFontScale * 100).toInt()}% " +
+                        "(modo, tamaños y colores: botón Aa en las letras)",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Slider(
                     value = prefs.lyricsFontScale,
                     onValueChange = { onChange(prefs.copy(lyricsFontScale = it)) },
-                    valueRange = 0.7f..1.6f,
+                    valueRange = 0.5f..2.2f,
                 )
 
                 Row(
