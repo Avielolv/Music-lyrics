@@ -55,12 +55,16 @@ object AudioFx {
     }
 
     fun apply(prefs: Prefs) {
+        // Con el motor DSP propio activo, los efectos del sistema se
+        // apagan para no procesar dos veces.
+        DspState.refresh(prefs)
         if (sessionId == 0) return
+        val systemFx = prefs.eqEnabled && !prefs.dspEnabled
         try {
             if (equalizer == null) equalizer = Equalizer(0, sessionId)
             equalizer?.let { eq ->
-                eq.enabled = prefs.eqEnabled
-                if (prefs.eqEnabled) {
+                eq.enabled = systemFx
+                if (systemFx) {
                     val range = eq.bandLevelRange
                     for (i in 0 until eq.numberOfBands) {
                         val level = prefs.eqBandsMb.getOrElse(i) { 0 }
@@ -74,7 +78,7 @@ object AudioFx {
         try {
             if (bassBoost == null) bassBoost = BassBoost(0, sessionId)
             bassBoost?.let {
-                it.enabled = prefs.eqEnabled && prefs.bassBoost > 0
+                it.enabled = systemFx && prefs.bassBoost > 0
                 if (it.strengthSupported) {
                     it.setStrength(prefs.bassBoost.coerceIn(0, 1000).toShort())
                 }
@@ -84,7 +88,7 @@ object AudioFx {
         try {
             if (virtualizer == null) virtualizer = Virtualizer(0, sessionId)
             virtualizer?.let {
-                it.enabled = prefs.eqEnabled && prefs.virtualizer > 0
+                it.enabled = systemFx && prefs.virtualizer > 0
                 if (it.strengthSupported) {
                     it.setStrength(prefs.virtualizer.coerceIn(0, 1000).toShort())
                 }
@@ -94,7 +98,7 @@ object AudioFx {
         try {
             if (loudness == null) loudness = LoudnessEnhancer(sessionId)
             loudness?.let {
-                it.enabled = prefs.eqEnabled && prefs.loudnessMb != 0
+                it.enabled = systemFx && prefs.loudnessMb != 0
                 it.setTargetGain(prefs.loudnessMb.coerceIn(-1000, 1500))
             }
         } catch (_: Exception) {
