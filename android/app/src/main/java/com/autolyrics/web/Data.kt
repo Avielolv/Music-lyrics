@@ -125,6 +125,7 @@ data class LyricLine(val timeMs: Long, val text: String)
 
 enum class LyricsSource(val label: String) {
     LOCAL("Archivo .lrc local"),
+    MANUAL("Guardada por ti"),
     EMBEDDED("Incrustadas en la canción"),
     LRCLIB("LRCLIB"),
 }
@@ -187,6 +188,62 @@ private fun lyricsFromJson(obj: JSONObject): LyricsResult? {
     return null
 }
 
+// ── Fase 7 (Objetivo 8): búsqueda manual y letra guardada ──────────────────
+
+data class LrclibCandidate(
+    val id: Long, val title: String, val artist: String, val album: String,
+    val durationSec: Int, val instrumental: Boolean,
+    val syncedLyrics: String?, val plainLyrics: String?,
+) {
+    fun toResult(): LyricsResult = when {
+        instrumental -> LyricsResult.Instrumental
+        !syncedLyrics.isNullOrBlank() && parseLrc(syncedLyrics).isNotEmpty() ->
+            LyricsResult.Synced(parseLrc(syncedLyrics), LyricsSource.MANUAL)
+        !plainLyrics.isNullOrBlank() -> LyricsResult.Plain(plainLyrics.trim(), LyricsSource.MANUAL)
+        else -> LyricsResult.NotFound
+    }
+    fun rawText(): String = syncedLyrics?.takeIf { it.isNotBlank() } ?: plainLyrics.orEmpty()
+}
+
+suspend fun searchLrclib(title: String, artist: String): List<LrclibCandidate> =
+    withContext(Dispatchers.IO) {
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+        val url = "https://lrclib.net/api/search?track_name=${enc(title)}" +
+            if (artist.isNotBlank()) "&artist_name=${enc(artist)}" else ""
+        val body = httpGetJson(url) ?: return@withContext emptyList()
+        try {
+            val arr = JSONArray(body)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                LrclibCandidate(
+                    id = o.optLong("id"), title = o.optString("trackName"),
+                    artist = o.optString("artistName"), album = o.optString("albumName"),
+                    durationSec = o.optInt("duration"),
+                    instrumental = o.optBoolean("instrumental", false),
+                    syncedLyrics = o.optString("syncedLyrics").takeIf { it.isNotBlank() },
+                    plainLyrics = o.optString("plainLyrics").takeIf { it.isNotBlank() },
+                )
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+fun savedLyricsFile(context: Context, song: Song): File =
+    File(File(context.filesDir, "lyrics").apply { mkdirs() }, "${song.id}.lrc")
+
+/** Guarda la letra elegida: en la app y, si se puede, como .lrc junto a la canción. */
+fun saveManualLyrics(context: Context, song: Song, text: String): Boolean {
+    var ok = false
+    try { savedLyricsFile(context, song).writeText(text); ok = true } catch (_: Exception) {}
+    if (song.path.isNotBlank()) {
+        try { File(song.path.substringBeforeLast('.') + ".lrc").writeText(text) } catch (_: Exception) {}
+    }
+    return ok
+}
+
+fun deleteManualLyrics(context: Context, song: Song) {
+    try { savedLyricsFile(context, song).delete() } catch (_: Exception) {}
+}
+
 /**
  * Orden de búsqueda de letras (Fase 6):
  * 1) archivo .lrc junto a la canción, 2) letras incrustadas en el
@@ -195,6 +252,16 @@ private fun lyricsFromJson(obj: JSONObject): LyricsResult? {
  */
 suspend fun fetchLyrics(context: Context, song: Song): LyricsResult =
     withContext(Dispatchers.IO) {
+    // 0) Letra guardada por el usuario (búsqueda manual, Fase 7): manda.
+    try {
+        val saved = savedLyricsFile(context, song)
+        if (saved.canRead()) {
+            val text = saved.readText()
+            val lines = parseLrc(text)
+            if (lines.isNotEmpty()) return@withContext LyricsResult.Synced(lines, LyricsSource.MANUAL)
+            if (text.isNotBlank()) return@withContext LyricsResult.Plain(text.trim(), LyricsSource.MANUAL)
+        }
+    } catch (_: Exception) {}
     // 1) Archivo .lrc junto a la canción, si existe
     if (song.path.isNotBlank()) {
         val lrcFile = File(song.path.substringBeforeLast('.') + ".lrc")
@@ -295,7 +362,8 @@ data class Prefs(
     // Fase 2: personalización extrema
     val customColorEnabled: Boolean = false,
     val customColorArgb: Int = 0xFF6750A4.toInt(),
-    val backgroundStyle: Int = 0, // 0 degradado, 1 sólido, 2 AMOLED, 3 portada difuminada
+    val backgroundStyle: Int = 0, // 0 degradado, 1 sólido, 2 AMOLED, 3 portada difuminada, 4 imagen propia
+    val customBackgroundPath: String = "",
     val surfaceAlpha: Float = 1.0f,
     val controlSize: Int = 1, // 0 compacto, 1 normal, 2 grande
     val playerLayout: Int = 0, // 0 portada grande, 1 minimalista, 2 centrado
@@ -358,7 +426,8 @@ class PrefsStore(context: Context) {
         cornerStyle = sp.getInt("cornerStyle", 1),
         customColorEnabled = sp.getBoolean("customColorEnabled", false),
         customColorArgb = sp.getInt("customColorArgb", 0xFF6750A4.toInt()),
-        backgroundStyle = sp.getInt("backgroundStyle", 0),
+        backgroundStyle = sp.getInt("backgroundStyle", 0).coerceIn(0, 4),
+        customBackgroundPath = sp.getString("customBackgroundPath", "") ?: "",
         surfaceAlpha = sp.getFloat("surfaceAlpha", 1.0f),
         controlSize = sp.getInt("controlSize", 1),
         playerLayout = sp.getInt("playerLayout", 0),
@@ -411,6 +480,7 @@ class PrefsStore(context: Context) {
             .putBoolean("customColorEnabled", prefs.customColorEnabled)
             .putInt("customColorArgb", prefs.customColorArgb)
             .putInt("backgroundStyle", prefs.backgroundStyle)
+            .putString("customBackgroundPath", prefs.customBackgroundPath)
             .putFloat("surfaceAlpha", prefs.surfaceAlpha)
             .putInt("controlSize", prefs.controlSize)
             .putInt("playerLayout", prefs.playerLayout)
@@ -495,7 +565,7 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
         cornerStyle = o.optInt("cornerStyle", cornerStyle).coerceIn(0, 2),
         customColorEnabled = o.optBoolean("customColorEnabled", customColorEnabled),
         customColorArgb = if (hex.length == 6) (0xFF000000 or hex.toLong(16)).toInt() else customColorArgb,
-        backgroundStyle = o.optInt("backgroundStyle", backgroundStyle).coerceIn(0, 3),
+        backgroundStyle = o.optInt("backgroundStyle", backgroundStyle).coerceIn(0, 4),
         surfaceAlpha = o.optDouble("surfaceAlpha", surfaceAlpha.toDouble()).toFloat().coerceIn(0.4f, 1f),
         controlSize = o.optInt("controlSize", controlSize).coerceIn(0, 2),
         playerLayout = o.optInt("playerLayout", playerLayout).coerceIn(0, 2),
