@@ -4,7 +4,17 @@ package com.autolyrics.web
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -101,6 +111,7 @@ fun PlayerScreen(
     var showFidelity by remember { mutableStateOf(false) }
     var lyrics by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
     var loadingLyrics by remember(song.id) { mutableStateOf(false) }
+    var showManualLyrics by remember { mutableStateOf(false) }
 
     val lyricsContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(song.id, showLyrics) {
@@ -162,6 +173,18 @@ fun PlayerScreen(
                     } else Modifier,
                 ),
         ) {
+            if (prefs.backgroundStyle == 4 && prefs.customBackgroundPath.isNotBlank()) {
+                val bgBitmap = remember(prefs.customBackgroundPath) {
+                    runCatching {
+                        android.graphics.BitmapFactory.decodeFile(prefs.customBackgroundPath)
+                    }.getOrNull()
+                }
+                if (bgBitmap != null) {
+                    Image(bgBitmap.asImageBitmap(), contentDescription = null,
+                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = 0.55f)))
+                }
+            }
             if (prefs.backgroundStyle == 3) {
                 // Portada difuminada de fondo (blur real de Compose)
                 Artwork(
@@ -183,6 +206,8 @@ fun PlayerScreen(
             ) {
                 Crossfade(targetState = showLyrics, label = "portada-letras") { lyricsMode ->
                     if (lyricsMode) {
+                      Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) {
                         LyricsView(
                             lyrics = lyrics,
                             loading = loadingLyrics,
@@ -194,6 +219,12 @@ fun PlayerScreen(
                             },
                             onLineClick = { onSeek((it - prefs.lyricsOffsetMs).coerceAtLeast(0)) },
                         )
+                        }
+                        TextButton(onClick = { showManualLyrics = true },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                            Text("Buscar letra manualmente / guardar .lrc")
+                        }
+                      }
                     } else {
                         val coverScale by animateFloatAsState(
                             targetValue = when {
@@ -383,6 +414,10 @@ fun PlayerScreen(
         }
         }
     }
+    if (showManualLyrics) {
+        ManualLyricsDialog(song = song, onDismiss = { showManualLyrics = false },
+            onApplied = { lyrics = it; showManualLyrics = false })
+    }
     if (showFidelity) {
         FidelityDialog(song = song, prefs = prefs, onDismiss = { showFidelity = false })
     }
@@ -402,6 +437,104 @@ fun PlayerScreen(
             onChange = onPrefsChange,
         )
     }
+}
+
+
+/** Fase 7 (Objetivo 8): búsqueda manual en LRCLIB, elegir resultado y
+ *  guardarlo como .lrc local; también pegar letra propia o borrar la guardada. */
+@Composable
+private fun ManualLyricsDialog(
+    song: Song,
+    onDismiss: () -> Unit,
+    onApplied: (LyricsResult) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf(song.title) }
+    var artist by remember { mutableStateOf(song.artist) }
+    var results by remember { mutableStateOf<List<LrclibCandidate>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var pasted by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Buscar letra manualmente") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(value = title, onValueChange = { title = it },
+                    label = { Text("Título") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = artist, onValueChange = { artist = it },
+                    label = { Text("Artista") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = {
+                    searching = true; msg = null
+                    scope.launch {
+                        results = searchLrclib(title.trim(), artist.trim())
+                        searching = false
+                        if (results.isEmpty()) msg = "Sin resultados en LRCLIB"
+                    }
+                }) { Text(if (searching) "Buscando…" else "Buscar en LRCLIB") }
+                results.forEach { c ->
+                    val kind = when {
+                        c.instrumental -> "Instrumental"
+                        !c.syncedLyrics.isNullOrBlank() -> "Sincronizada"
+                        else -> "Texto plano"
+                    }
+                    Column(modifier = Modifier.fillMaxWidth().clickable {
+                        if (c.instrumental) { msg = "Ese resultado es instrumental"; return@clickable }
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                saveManualLyrics(context, song, c.rawText())
+                            }
+                            if (ok) onApplied(c.toResult())
+                            else msg = "No se pudo guardar la letra"
+                        }
+                    }.padding(vertical = 6.dp)) {
+                        Text("${c.title} — ${c.artist}", style = MaterialTheme.typography.bodyMedium)
+                        Text("${c.album} · ${formatDuration(c.durationSec * 1000L)} · $kind",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Text("O pega tu propia letra (con marcas [mm:ss] si es sincronizada)",
+                    style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(value = pasted, onValueChange = { pasted = it },
+                    label = { Text("Letra") }, modifier = Modifier.fillMaxWidth(),
+                    minLines = 3, maxLines = 6)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        if (pasted.isBlank()) { msg = "Pega primero la letra"; return@TextButton }
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                saveManualLyrics(context, song, pasted.trim())
+                            }
+                            if (ok) {
+                                val lines = parseLrc(pasted)
+                                onApplied(
+                                    if (lines.isNotEmpty())
+                                        LyricsResult.Synced(lines, LyricsSource.MANUAL)
+                                    else LyricsResult.Plain(pasted.trim(), LyricsSource.MANUAL),
+                                )
+                            } else msg = "No se pudo guardar la letra"
+                        }
+                    }) { Text("Guardar letra pegada") }
+                    TextButton(onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { deleteManualLyrics(context, song) }
+                            msg = "Letra guardada borrada; se volverá a buscar sola"
+                        }
+                    }) { Text("Borrar guardada") }
+                }
+                msg?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
 }
 
 /** Visualizador FFT + VU con niveles reales del PCM (AudioLevels). */
@@ -700,6 +833,65 @@ fun SettingsDialog(
     var showEqSettings by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
     var showAdvancedSettings by remember { mutableStateOf(false) }
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val settingsScope = rememberCoroutineScope()
+    var profileText by remember { mutableStateOf("") }
+    var profileMsg by remember { mutableStateOf<String?>(null) }
+    // Fase 7 (Objetivo 2): fondo con imagen propia vía selector del sistema.
+    val bgPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            settingsScope.launch {
+                val path = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dest = File(settingsContext.filesDir, "custom_background.img")
+                        settingsContext.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { input.copyTo(it) }
+                        } ?: error("sin datos")
+                        dest.absolutePath
+                    }.getOrNull()
+                }
+                if (path != null) onChange(prefs.copy(backgroundStyle = 4, customBackgroundPath = path))
+                else profileMsg = "No se pudo copiar la imagen"
+            }
+        }
+    }
+    // Fase 7 (Objetivo 2): exportar/importar perfil a archivo vía SAF.
+    val profileExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            settingsScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        settingsContext.contentResolver.openOutputStream(uri)?.use {
+                            it.write(prefs.toProfileJson().toByteArray())
+                        } ?: error("sin salida")
+                        true
+                    }.getOrDefault(false)
+                }
+                profileMsg = if (ok) "Perfil guardado en archivo" else "No se pudo guardar el archivo"
+            }
+        }
+    }
+    val profileImport = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            settingsScope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        settingsContext.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                }
+                val imported = text?.let { prefs.applyProfileJson(it) }
+                if (imported != null) { onChange(imported); profileMsg = "Perfil importado de archivo" }
+                else profileMsg = "Archivo de perfil no válido"
+            }
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Personalización") },
@@ -884,11 +1076,14 @@ fun SettingsDialog(
 
                 Text("Fondo del reproductor", style = MaterialTheme.typography.titleSmall)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Degradado", "Sólido", "AMOLED", "Portada difuminada").forEachIndexed { i, name ->
+                    listOf("Degradado", "Sólido", "AMOLED", "Portada difuminada", "Imagen propia").forEachIndexed { i, name ->
                         FilterChip(selected = prefs.backgroundStyle == i,
                             onClick = { onChange(prefs.copy(backgroundStyle = i)) },
                             label = { Text(name) })
                     }
+                }
+                TextButton(onClick = { bgPicker.launch("image/*") }) {
+                    Text("Elegir imagen de fondo propia")
                 }
                 Text("Transparencia de superficies: ${(prefs.surfaceAlpha * 100).toInt()}%",
                     style = MaterialTheme.typography.titleSmall)
@@ -954,8 +1149,6 @@ fun SettingsDialog(
 
                 Text("Perfil de personalización (JSON)", style = MaterialTheme.typography.titleSmall)
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                var profileText by remember { mutableStateOf("") }
-                var profileMsg by remember { mutableStateOf<String?>(null) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
                         profileText = prefs.toProfileJson()
@@ -968,6 +1161,14 @@ fun SettingsDialog(
                             onChange(imported); profileMsg = "Perfil importado"
                         } else profileMsg = "JSON no válido"
                     }) { Text("Importar") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { profileExport.launch("music-lyrics-perfil.json") }) {
+                        Text("Guardar en archivo")
+                    }
+                    TextButton(onClick = { profileImport.launch(arrayOf("application/json", "text/plain")) }) {
+                        Text("Importar de archivo")
+                    }
                 }
                 OutlinedTextField(value = profileText, onValueChange = { profileText = it },
                     label = { Text("Pega aquí un perfil JSON para importar") },
