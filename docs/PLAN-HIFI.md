@@ -81,6 +81,39 @@ identidad propia; no se copia la interfaz ni el motor propietario de Poweramp.
    MP4 con moov al final en archivos >12 MB puede no leerse por
    Uri, ReplayGain positivo no pasa de volumen 1.0.
 
+7. **Cierre de objetivos (hecha en código, 2026-12-29, falta prueba en
+   teléfono)**: búsqueda manual de letras en LRCLIB (editar título/
+   artista, elegir entre resultados, guardar como .lrc local que manda
+   sobre incrustadas/LRCLIB, pegar letra propia, borrar la guardada);
+   fondo del reproductor con imagen propia del usuario (selector del
+   sistema, copia interna persistente); exportar/importar el perfil de
+   personalización a archivo vía SAF, además del portapapeles.
+
+## Mapeo: 8 objetivos del brief -> fases
+
+1. Rediseño visual Poweramp/Material 3 -> Fase 1 (hecha).
+2. Personalización extrema -> Fase 2 + Fase 7 (imagen propia y perfil
+   a archivo SAF cierran los pendientes anotados).
+3. Motor DSP propio C++/JNI -> Fase 3 (hecha; FIR no implementado,
+   biquads IIR reales; paramétrico real, no simulado).
+4. Motor de reproducción Media3 + DSP -> Fases 3/6 (AudioProcessor
+   propio; no se sustituyó ExoPlayer).
+5. FFmpeg real para formatos no compatibles -> Fase 4 (decodifica a
+   WAV en caché; ningún formato se declara compatible sin prueba en
+   el Redmi).
+6. Perfiles de audio por salida -> Fase 5 (hecha).
+7. Funciones avanzadas progresivas -> Fase 6 (gapless, fundido entre
+   canciones sin solape real, ReplayGain, sleep timer, fade, FFT/VU,
+   velocidad, reanudación, gestos, Android Auto sin probar en coche,
+   controles Bluetooth vía MediaSession).
+8. Conservar AutoLyrics/LRCLIB -> Fases 6/7 (incrustadas primero,
+   LRCLIB de respaldo, búsqueda manual, guardar .lrc, ajuste de
+   sincronía, auto-scroll, saltar a línea).
+
+Pendientes honestos: crossfade con solape real de dos pistas, FIR,
+prueba de Android Auto y de formatos FFmpeg en dispositivo, SYLT en
+frames MPEG.
+
 ## Riesgos
 
 - APIs ocultas de Android (códec Bluetooth) rompen compilación: usar
