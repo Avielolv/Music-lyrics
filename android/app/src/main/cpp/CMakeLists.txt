@@ -16,6 +16,6 @@ set_target_properties(swresample PROPERTIES IMPORTED_LOCATION ${JNILIBS_DIR}/lib
 add_library(avcodec SHARED IMPORTED)
 set_target_properties(avcodec PROPERTIES IMPORTED_LOCATION ${JNILIBS_DIR}/libavcodec.so)
 
-add_library(ffmpeg_bridge SHARED ffmpeg_bridge.cpp)
+add_library(ffmpeg_bridge SHARED ffmpeg_bridge.cpp dsp_engine.cpp)
 target_include_directories(ffmpeg_bridge PRIVATE ${FFMPEG_DIR}/include)
 target_link_libraries(ffmpeg_bridge avcodec swresample avutil log)
