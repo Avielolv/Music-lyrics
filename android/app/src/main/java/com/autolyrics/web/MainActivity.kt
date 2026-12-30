@@ -196,6 +196,11 @@ private fun AutoLyricsApp() {
     val context = LocalContext.current
     val prefsStore = remember { PrefsStore(context) }
     var prefs by remember { mutableStateOf(prefsStore.load()) }
+    // Fase 5: si cambia la salida de audio, la UI refleja el perfil nuevo.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val callback = OutputDetector.register(context) { prefs = it }
+        onDispose { OutputDetector.unregister(context, callback) }
+    }
     fun updatePrefs(new: Prefs) {
         prefs = new
         prefsStore.save(new)
