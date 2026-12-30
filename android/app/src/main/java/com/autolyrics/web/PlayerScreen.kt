@@ -1191,6 +1191,14 @@ fun FfmpegLicensesDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(versions, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Formatos que intentará FFmpeg (los que Android no abre): " +
+                        FfmpegNative.ffmpegExtensions.joinToString(", ") { ".$it" } +
+                        ". Se decodifican a WAV en caché y los reproduce el " +
+                        "reproductor normal, con el DSP incluido. Hasta " +
+                        "probarlos en este teléfono no se dan por compatibles.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 if (decoders.isNotEmpty()) {
                     Text(
                         "Decodificadores de audio disponibles: " +
