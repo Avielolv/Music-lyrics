@@ -47,9 +47,15 @@ identidad propia; no se copia la interfaz ni el motor propietario de Poweramp.
    los efectos del sistema para no duplicar. Pendiente: FIR,
    perfiles por salida (fase 5) y verificar latencia/sonido en el
    Redmi antes de darlo por bueno.
-4. **FFmpeg real**: recompilar LGPL sin libzmq o incluirla; renderer
-   Media3 o decodificación PCM propia para formatos que Android no abre
-   (FLAC/ALAC/APE/WavPack/TTA/DSD según prueba real, sin prometer antes).
+4. **FFmpeg real (hecha en código, 2026-12-29, falta prueba en
+   teléfono)**: variante LGPL recompilada sin libzmq (commit 45edb42 en
+   ffmpeg-android-build; el release se sobrescribe al relanzar el
+   workflow LGPL) para que libavformat cargue. La app decodifica con
+   FFmpeg a WAV PCM16 en caché los formatos que Android no abre
+   (.ape/.wv/.tta/.dsf/.dff/.shn/.tak/.mka) y ese WAV lo reproduce
+   ExoPlayer, con el DSP propio incluido. No es un renderer en tiempo
+   real: la primera vez tarda lo que tarde en decodificar el archivo.
+   Ningún formato se da por compatible hasta probarlo en el Redmi.
 5. **Perfiles por salida**: altavoz, cable, Bluetooth, DAC USB, con
    presets y perfiles propios.
 6. **Avanzadas**: gapless, crossfade, ReplayGain, sleep timer, fades,
