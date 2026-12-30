@@ -97,7 +97,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -282,6 +287,60 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     var sleepJob by remember { mutableStateOf<Job?>(null) }
     var fadeJob by remember { mutableStateOf<Job?>(null) }
     var crossfadeDoneFor by remember { mutableStateOf<Long?>(null) }
+    // Fase 8: segundo reproductor para crossfade con solape real.
+    var crossfadePlayer by remember { mutableStateOf<ExoPlayer?>(null) }
+    var crossfadeJob by remember { mutableStateOf<Job?>(null) }
+
+    fun cancelRealCrossfade(restoreVolume: Boolean = true) {
+        crossfadeJob?.cancel(); crossfadeJob = null
+        crossfadePlayer?.run { stop(); release() }; crossfadePlayer = null
+        if (restoreVolume) controller?.volume = baseVolume
+    }
+
+    fun startRealCrossfade(next: Song, durationMs: Long) {
+        val c = controller ?: return
+        cancelRealCrossfade(restoreVolume = false)
+        // Sin DSP propio en el secundario: el motor nativo es único
+        // y compartir su estado entre dos pistas lo contaminaría.
+        // La siguiente entra limpia durante el solape y al entregar
+        // el principal ya suena con DSP/efectos como siempre.
+        val second = ExoPlayer.Builder(context)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false, // sin pedir foco: el principal lo conserva
+            )
+            .build()
+        crossfadePlayer = second
+        second.volume = 0f
+        second.setMediaItem(MediaItem.fromUri(next.uri))
+        second.setPlaybackSpeed(prefs.playbackSpeed)
+        second.prepare()
+        second.play()
+        val startedAt = System.currentTimeMillis()
+        crossfadeJob = scope.launch {
+            // Curva de potencia constante: coseno sale, seno entra.
+            while (true) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                val t = (elapsed.toFloat() / durationMs).coerceIn(0f, 1f)
+                c.volume = (baseVolume * cos(t * Math.PI / 2)).toFloat().coerceIn(0f, 1f)
+                second.volume = (baseVolume * sin(t * Math.PI / 2)).toFloat().coerceIn(0f, 1f)
+                if (t >= 1f) break
+                delay(30)
+            }
+            // Entrega: el principal salta a la siguiente ya avanzada
+            // lo que duró el solape y el secundario se apaga.
+            val advancedMs = (durationMs * prefs.playbackSpeed).toLong()
+            c.seekToNextMediaItem()
+            c.seekTo(advancedMs)
+            c.volume = baseVolume
+            second.stop(); second.release()
+            if (crossfadePlayer === second) crossfadePlayer = null
+            crossfadeJob = null
+        }
+    }
     var resumeRestored by remember { mutableStateOf(false) }
 
     fun applyVolume(factor: Float) {
@@ -373,9 +432,10 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             controller?.let { c ->
                 positionMs = c.currentPosition.coerceAtLeast(0)
                 if (c.duration > 0) durationMs = c.duration
-                // Fundido entre canciones: baja el volumen al final y
-                // lo sube al entrar la siguiente (un solo reproductor,
-                // sin solape real; gapless sigue siendo el de ExoPlayer).
+                // Crossfade (Fase 8): solape real con segundo
+                // reproductor cuando la siguiente es predecible (sin
+                // aleatorio ni repetir-una y no requiere FFmpeg);
+                // si no, fundido de volumen de la Fase 6.
                 val song = currentSong
                 if (prefs.crossfadeSec > 0 && c.isPlaying && song != null &&
                     c.duration > 0 && c.hasNextMediaItem() &&
@@ -384,9 +444,24 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                     val remaining = c.duration - c.currentPosition
                     if (remaining in 1..(prefs.crossfadeSec * 1000L)) {
                         crossfadeDoneFor = song.id
-                        fadeTo(0f, remaining.toInt().coerceAtLeast(200)) {
-                            // La siguiente ya entró o está por entrar
-                            fadeTo(1f, prefs.crossfadeSec * 1000)
+                        val idx = c.currentMediaItemIndex
+                        val nextIdx = when {
+                            idx + 1 < queue.size -> idx + 1
+                            repeatMode == Player.REPEAT_MODE_ALL && queue.isNotEmpty() -> 0
+                            else -> -1
+                        }
+                        val next = queue.getOrNull(nextIdx)
+                        val ffmpegExt = listOf(".ape", ".wv", ".tta", ".dsf", ".dff", ".shn", ".tak", ".mka")
+                        val canOverlap = next != null && !shuffle &&
+                            repeatMode != Player.REPEAT_MODE_ONE &&
+                            queue.getOrNull(idx)?.id == song.id &&
+                            ffmpegExt.none { next.path.lowercase().endsWith(it) }
+                        if (canOverlap && next != null) {
+                            startRealCrossfade(next, remaining.coerceAtLeast(500))
+                        } else {
+                            fadeTo(0f, remaining.toInt().coerceAtLeast(200)) {
+                                fadeTo(1f, prefs.crossfadeSec * 1000)
+                            }
                         }
                     }
                 }
@@ -572,8 +647,8 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             onPrefsChange = updatePrefs,
             onBack = { showPlayer = false },
             onPlayPause = { playPauseWithFade() },
-            onNext = { crossfadeDoneFor = null; controller?.seekToNextMediaItem() },
-            onPrevious = { crossfadeDoneFor = null; controller?.seekToPreviousMediaItem() },
+            onNext = { crossfadeDoneFor = null; cancelRealCrossfade(); controller?.seekToNextMediaItem() },
+            onPrevious = { crossfadeDoneFor = null; cancelRealCrossfade(); controller?.seekToPreviousMediaItem() },
             sleepRemainingMin = sleepRemainingMin,
             onSleepTimer = { startSleepTimer(it) },
             onSeek = { controller?.seekTo(it) },
