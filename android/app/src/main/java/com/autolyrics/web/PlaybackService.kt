@@ -1,22 +1,114 @@
 package com.autolyrics.web
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import android.content.Context
-import android.media.AudioDeviceCallback
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.common.Player
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
-class PlaybackService : MediaSessionService() {
-    private var mediaSession: MediaSession? = null
+/**
+ * Servicio de reproducción (Media3). Desde la Fase 6 es
+ * MediaLibraryService: además de la sesión (notificación, Bluetooth,
+ * controles), expone la biblioteca navegable para Android Auto
+ * (raíz -> canciones). Falta probarlo en un coche/Android Auto real;
+ * la plantilla de biblioteca es la estándar de Media3.
+ */
+class PlaybackService : MediaLibraryService() {
+    private var mediaSession: MediaLibrarySession? = null
     private var deviceCallback: AudioDeviceCallback? = null
+
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val root = MediaItem.Builder()
+                .setMediaId(ROOT_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("Music-lyrics")
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .build(),
+                )
+                .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (parentId != ROOT_ID) {
+                return Futures.immediateFuture(
+                    LibraryResult.ofItemList(ImmutableList.of(), params),
+                )
+            }
+            val prefs = PrefsStore(this@PlaybackService).load()
+            val songs = runCatching { loadSongs(this@PlaybackService) }
+                .getOrDefault(emptyList())
+                .filter { prefs.isFolderUsed(it.folder) }
+            val from = (page * pageSize).coerceIn(0, songs.size)
+            val to = (from + pageSize).coerceIn(from, songs.size)
+            val items = songs.subList(from, to).map { song -> song.toMediaItem() }
+            return Futures.immediateFuture(
+                LibraryResult.ofItemList(ImmutableList.copyOf(items), params),
+            )
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+            // Android Auto manda solo el mediaId: se resuelve el Uri real.
+            val songs = runCatching { loadSongs(this@PlaybackService) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id.toString() }
+            val resolved = mediaItems.map { item ->
+                val song = songs[item.mediaId]
+                if (song != null && item.localConfiguration == null) {
+                    song.toMediaItem()
+                } else {
+                    item
+                }
+            }
+            return Futures.immediateFuture(resolved)
+        }
+    }
+
+    private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
+        .setMediaId(id.toString())
+        .setUri(uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setAlbumTitle(album)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .build(),
+        )
+        .build()
 
     override fun onCreate() {
         super.onCreate()
@@ -62,12 +154,12 @@ class PlaybackService : MediaSessionService() {
                 AudioFx.attach(audioSessionId, PrefsStore(this@PlaybackService).load())
             }
         })
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaLibrarySession.Builder(this, player, libraryCallback)
             .setSessionActivity(sessionActivity)
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -86,5 +178,9 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val ROOT_ID = "root"
     }
 }
