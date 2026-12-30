@@ -92,17 +92,21 @@ fun PlayerScreen(
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    sleepRemainingMin: Int = 0,
+    onSleepTimer: (Int) -> Unit = {},
 ) {
     var showLyrics by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var showFidelity by remember { mutableStateOf(false) }
     var lyrics by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
     var loadingLyrics by remember(song.id) { mutableStateOf(false) }
 
+    val lyricsContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(song.id, showLyrics) {
         if (showLyrics && lyrics == null && !loadingLyrics) {
             loadingLyrics = true
-            lyrics = fetchLyrics(song)
+            lyrics = fetchLyrics(lyricsContext, song)
             loadingLyrics = false
         }
     }
@@ -182,9 +186,13 @@ fun PlayerScreen(
                         LyricsView(
                             lyrics = lyrics,
                             loading = loadingLyrics,
-                            positionMs = positionMs,
+                            positionMs = positionMs + prefs.lyricsOffsetMs,
                             fontScale = prefs.lyricsFontScale,
-                            onLineClick = { onSeek(it) },
+                            offsetMs = prefs.lyricsOffsetMs,
+                            onOffsetChange = {
+                                onPrefsChange(prefs.copy(lyricsOffsetMs = it))
+                            },
+                            onLineClick = { onSeek((it - prefs.lyricsOffsetMs).coerceAtLeast(0)) },
                         )
                     } else {
                         val coverScale by animateFloatAsState(
@@ -255,6 +263,10 @@ fun PlayerScreen(
                 )
             }
 
+            if (prefs.visualizerEnabled) {
+                Spacer(Modifier.height(10.dp))
+                VisualizerView(isPlaying = isPlaying)
+            }
             Spacer(Modifier.height(8.dp))
             var scrubbing by remember { mutableStateOf<Float?>(null) }
             Slider(
@@ -354,6 +366,11 @@ fun PlayerScreen(
                 label = { Text("Fidelidad") },
             )
             FilterChip(
+                selected = showAdvanced,
+                onClick = { showAdvanced = true },
+                label = { Text("Avanzado") },
+            )
+            FilterChip(
                 selected = showLyrics,
                 onClick = { showLyrics = !showLyrics },
                 label = { Text(if (showLyrics) "Ver portada" else "Ver letras") },
@@ -376,6 +393,201 @@ fun PlayerScreen(
             onChange = onPrefsChange,
         )
     }
+    if (showAdvanced) {
+        AdvancedDialog(
+            prefs = prefs,
+            sleepRemainingMin = sleepRemainingMin,
+            onSleepTimer = onSleepTimer,
+            onDismiss = { showAdvanced = false },
+            onChange = onPrefsChange,
+        )
+    }
+}
+
+/** Visualizador FFT + VU con niveles reales del PCM (AudioLevels). */
+@Composable
+private fun VisualizerView(isPlaying: Boolean) {
+    var bands by remember { mutableStateOf(FloatArray(24)) }
+    var peak by remember { mutableStateOf(0f) }
+    LaunchedEffect(isPlaying) {
+        while (true) {
+            val stale = System.currentTimeMillis() - AudioLevels.updatedAtMs > 600
+            bands = if (stale) FloatArray(24) else AudioLevels.bands
+            peak = if (stale) 0f else AudioLevels.peak
+            kotlinx.coroutines.delay(50)
+        }
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    Column(modifier = Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+        ) {
+            val barCount = bands.size
+            val slot = size.width / barCount
+            val barWidth = slot * 0.62f
+            for (i in 0 until barCount) {
+                val h = (bands[i].coerceIn(0f, 1f) * size.height).coerceAtLeast(2f)
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(tertiary, primary)),
+                    topLeft = androidx.compose.ui.geometry.Offset(
+                        i * slot + (slot - barWidth) / 2f, size.height - h,
+                    ),
+                    size = androidx.compose.ui.geometry.Size(barWidth, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        // VU meter: pico real en dBFS (-60..0)
+        val vu = if (peak > 0.001f) {
+            ((20 * kotlin.math.log10(peak.toDouble()) + 60) / 60)
+                .coerceIn(0.0, 1.0).toFloat()
+        } else 0f
+        Box(
+            modifier = Modifier.fillMaxWidth().height(6.dp)
+                .clip(RoundedCornerShape(3.dp)).background(track),
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(vu).height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (vu > 0.92f) Color(0xFFE53935) else primary),
+            )
+        }
+    }
+}
+
+/** Fase 6: crossfade, ReplayGain, velocidad, sleep timer y más. */
+@Composable
+fun AdvancedDialog(
+    prefs: Prefs,
+    sleepRemainingMin: Int = 0,
+    onSleepTimer: (Int) -> Unit = {},
+    onDismiss: () -> Unit,
+    onChange: (Prefs) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reproducción avanzada") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    "Sin pausa entre canciones (gapless): activado por " +
+                        "ExoPlayer al reproducir la cola.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Fundido entre canciones: ${prefs.crossfadeSec} s",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Slider(
+                    value = prefs.crossfadeSec.toFloat(),
+                    onValueChange = { onChange(prefs.copy(crossfadeSec = it.toInt())) },
+                    valueRange = 0f..12f,
+                    steps = 11,
+                )
+                Text("ReplayGain (etiquetas del archivo)", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Apagado", "Por canción", "Por álbum").forEachIndexed { i, name ->
+                        FilterChip(
+                            selected = prefs.replayGainMode == i,
+                            onClick = { onChange(prefs.copy(replayGainMode = i)) },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Text(
+                    "Fundido al reproducir/pausar: ${prefs.fadeMs} ms",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Slider(
+                    value = prefs.fadeMs.toFloat(),
+                    onValueChange = { onChange(prefs.copy(fadeMs = it.toInt())) },
+                    valueRange = 0f..2000f,
+                    steps = 19,
+                )
+                Text(
+                    "Velocidad: ${"%.2f".format(prefs.playbackSpeed)}×",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                        FilterChip(
+                            selected = prefs.playbackSpeed == speed,
+                            onClick = { onChange(prefs.copy(playbackSpeed = speed)) },
+                            label = { Text("${speed}×") },
+                        )
+                    }
+                }
+                Text(
+                    if (sleepRemainingMin > 0) {
+                        "Temporizador de apagado: quedan $sleepRemainingMin min"
+                    } else "Temporizador de apagado",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(0, 15, 30, 45, 60, 90).forEach { min ->
+                        FilterChip(
+                            selected = sleepRemainingMin == min,
+                            onClick = { onSleepTimer(min) },
+                            label = { Text(if (min == 0) "Apagado" else "$min min") },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Visualizador FFT y VU", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = prefs.visualizerEnabled,
+                        onCheckedChange = { onChange(prefs.copy(visualizerEnabled = it)) },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Reanudar donde ibas", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Restaura cola y posición al abrir la app",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = prefs.resumeEnabled,
+                        onCheckedChange = { onChange(prefs.copy(resumeEnabled = it)) },
+                    )
+                }
+                Text(
+                    "Ajuste de sincronía de letras: ${prefs.lyricsOffsetMs} ms",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Slider(
+                    value = prefs.lyricsOffsetMs.toFloat(),
+                    onValueChange = { onChange(prefs.copy(lyricsOffsetMs = it.toInt())) },
+                    valueRange = -5000f..5000f,
+                    steps = 99,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cerrar") }
+        },
+    )
 }
 
 @Composable
@@ -384,6 +596,8 @@ private fun LyricsView(
     loading: Boolean,
     positionMs: Long,
     fontScale: Float,
+    offsetMs: Int = 0,
+    onOffsetChange: (Int) -> Unit = {},
     onLineClick: (Long) -> Unit,
 ) {
     when {
@@ -391,7 +605,7 @@ private fun LyricsView(
         lyrics is LyricsResult.Instrumental ->
             Text("Canción instrumental 🎵", textAlign = TextAlign.Center)
         lyrics is LyricsResult.NotFound -> Text(
-            "No se encontraron letras en LRCLIB para esta canción.",
+            "No hay letras incrustadas ni en LRCLIB para esta canción.",
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -399,6 +613,13 @@ private fun LyricsView(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(vertical = 16.dp),
         ) {
+            Text(
+                "Fuente: ${lyrics.source.label}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
             Text(
                 lyrics.text,
                 fontSize = (18 * fontScale).sp,
@@ -421,9 +642,30 @@ private fun LyricsView(
                     )
                 }
             }
+            Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Fuente: ${lyrics.source.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        onOffsetChange((offsetMs - 250).coerceAtLeast(-5000))
+                    }) { Text("-0.25s") }
+                    Text("${offsetMs}ms", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        onOffsetChange((offsetMs + 250).coerceAtMost(5000))
+                    }) { Text("+0.25s") }
+                }
+            }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(lines) { index, line ->
@@ -442,6 +684,7 @@ private fun LyricsView(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -456,6 +699,7 @@ fun SettingsDialog(
     var showFolders by remember { mutableStateOf(false) }
     var showEqSettings by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
+    var showAdvancedSettings by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Personalización") },
@@ -739,6 +983,9 @@ fun SettingsDialog(
                 TextButton(onClick = { showEqSettings = true }) {
                     Text("Ecualizador y mejoras de audio")
                 }
+                TextButton(onClick = { showAdvancedSettings = true }) {
+                    Text("Reproducción avanzada: fundido, ReplayGain, velocidad…")
+                }
                 TextButton(onClick = { showLicenses = true }) {
                     Text("Motor FFmpeg y licencias")
                 }
@@ -763,6 +1010,13 @@ fun SettingsDialog(
         EqualizerDialog(
             prefs = prefs,
             onDismiss = { showEqSettings = false },
+            onChange = onChange,
+        )
+    }
+    if (showAdvancedSettings) {
+        AdvancedDialog(
+            prefs = prefs,
+            onDismiss = { showAdvancedSettings = false },
             onChange = onChange,
         )
     }
