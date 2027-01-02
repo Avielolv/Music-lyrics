@@ -60,7 +60,7 @@ class V4CoreTest {
             visualizerUseThemeColor = false, visualizerColorArgb = 0xFF112233.toInt(),
             visualizerShowPeakCaps = false)
         val json = SectionProfileCodec.captureValues(ProfileSection.VISUALIZER, src)
-        val back = SectionProfileCodec.applyValues(ProfileSection.VISUALIZER, Prefs(), json).prefs
+        val back = SectionProfileCodec.applyValues(ProfileSection.VISUALIZER, json, Prefs()).prefs
         assertEquals(5, back.visualizerStyle)
         assertEquals(40, back.visualizerBarCount)
         assertEquals(0xFF112233.toInt(), back.visualizerColorArgb)
