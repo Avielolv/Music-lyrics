@@ -5,6 +5,7 @@ package com.autolyrics.web
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -669,7 +670,7 @@ fun CustomizationSections(
 /** Click sin ripple para muestras de color/gradiente. */
 @Composable
 private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
-    this.then(androidx.compose.foundation.clickable(
+    this.clickable(
         interactionSource = remember {
             androidx.compose.foundation.interaction.MutableInteractionSource() },
         indication = null, onClick = onClick))
