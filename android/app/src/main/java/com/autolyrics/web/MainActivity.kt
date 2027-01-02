@@ -328,14 +328,37 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     }
 
     // ── Controlador de reproducción (Media3) ──
+    // Estado que publica PlaybackService en los session extras
+    // (minutos restantes del sleep timer, volumen base ReplayGain).
+    // Se declara antes del controlador porque en Media3 1.5.1 el
+    // MediaController.Listener solo se registra con Builder.setListener
+    // (addListener es de Player.Listener y no recibe onExtrasChanged).
+    var baseVolume by remember { mutableStateOf(1f) }
+    var sleepRemainingMin by remember { mutableIntStateOf(0) }
+    fun readServiceState(extras: Bundle) {
+        sleepRemainingMin = extras.getInt(PlaybackService.KEY_SLEEP_REMAINING_MIN, 0)
+        baseVolume = extras.getFloat(PlaybackService.KEY_BASE_VOLUME, 1f)
+    }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var controllerFuture by remember { mutableStateOf<ListenableFuture<MediaController>?>(null) }
     DisposableEffect(Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        val future = MediaController.Builder(context, token)
+            .setListener(object : MediaController.Listener {
+                override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+                    readServiceState(extras)
+                }
+            })
+            .buildAsync()
         controllerFuture = future
         future.addListener(
-            { runCatching { controller = future.get() } },
+            {
+                runCatching {
+                    val c = future.get()
+                    controller = c
+                    readServiceState(c.sessionExtras)
+                }
+            },
             ContextCompat.getMainExecutor(context),
         )
         onDispose {
@@ -359,8 +382,6 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     // estado (minutos restantes, volumen base) de los session extras.
     // Aquí queda solo el fundido reproducir/pausar de la propia UI.
     val prefsStore = remember { PrefsStore(context) }
-    var baseVolume by remember { mutableStateOf(1f) }
-    var sleepRemainingMin by remember { mutableIntStateOf(0) }
     var fadeJob by remember { mutableStateOf<Job?>(null) }
     var ffmpegJob by remember { mutableStateOf<Job?>(null) }
 
@@ -423,22 +444,6 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             c.play()
             fadeTo(1f, prefs.fadeMs)
         }
-    }
-
-    DisposableEffect(controller) {
-        val c = controller ?: return@DisposableEffect onDispose {}
-        fun readServiceState(extras: Bundle) {
-            sleepRemainingMin = extras.getInt(PlaybackService.KEY_SLEEP_REMAINING_MIN, 0)
-            baseVolume = extras.getFloat(PlaybackService.KEY_BASE_VOLUME, 1f)
-        }
-        readServiceState(c.sessionExtras)
-        val stateListener = object : MediaController.Listener {
-            override fun onSessionExtrasChanged(controller: MediaController, extras: Bundle) {
-                readServiceState(extras)
-            }
-        }
-        c.addListener(stateListener)
-        onDispose { c.removeListener(stateListener) }
     }
 
     DisposableEffect(controller) {
