@@ -632,6 +632,7 @@ fun AdvancedDialog(
     onDismiss: () -> Unit,
     onChange: (Prefs) -> Unit,
 ) {
+    val tokens = LocalDesignTokens.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Reproducción avanzada") },
@@ -763,6 +764,7 @@ fun SettingsDialog(
     onDismiss: () -> Unit,
     onChange: (Prefs) -> Unit,
 ) {
+    val tokens = LocalDesignTokens.current
     var showFolders by remember { mutableStateOf(false) }
     var showEqSettings by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
@@ -1211,6 +1213,7 @@ fun FolderSelectionDialog(
     onDismiss: () -> Unit,
     onChange: (Prefs) -> Unit,
 ) {
+    val tokens = LocalDesignTokens.current
     val folders = remember(allSongs) {
         allSongs.groupBy { it.folder }.toSortedMap()
     }
@@ -1395,7 +1398,7 @@ fun EqualizerDialog(
                         "Apagado: se usan los efectos del sistema Android."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = tokens.mutedText,
+                    color = eqTokens.mutedText,
                 )
                 // Etapa 1: diagnóstico de cortes con números y reporte.
                 TextButton(onClick = { showDiagnostics = true }) {
@@ -1431,7 +1434,7 @@ fun EqualizerDialog(
                     "Cada salida guarda su EQ y DSP. Al conectar audífonos, " +
                         "Bluetooth o DAC USB se carga su perfil solo.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = tokens.mutedText,
+                    color = eqTokens.mutedText,
                 )
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1565,7 +1568,7 @@ fun EqualizerDialog(
                             Text(
                                 "Paso bajo FIR de 63 coeficientes; suaviza el extremo agudo sin torcer la fase",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = tokens.mutedText,
+                                color = eqTokens.mutedText,
                             )
                         }
                         Switch(
@@ -1614,7 +1617,7 @@ fun EqualizerDialog(
                                 "propio para filtros reales."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = tokens.mutedText,
+                        color = eqTokens.mutedText,
                     )
                     val points = parseParametric(prefs.parametricBands)
                     points.forEachIndexed { index, point ->
@@ -1780,7 +1783,7 @@ fun EqualizerDialog(
                     "Efectos del sistema Android sobre la reproducción. " +
                         "Sube el preamp con cuidado para no saturar.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = tokens.mutedText,
+                    color = eqTokens.mutedText,
                 )
             }
         },
