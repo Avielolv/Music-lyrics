@@ -173,19 +173,24 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
             onSurfaceVariant = Color(0xFFC9B8E8), outline = Color(0xFF4A3670),
         )
     }
+    // V4 Bloque 1: el esquema Material se deriva de los Design Tokens
+    // globales (roles semánticos), no de prefs.theme* sueltos. Las
+    // identidades/seed/dynamic siguen como presets legítimos.
+    val globalTokens = designTokensFrom(prefs)
+    val sem = globalTokens.semantic
     val baseScheme = when {
         prefs.useCustomTheme -> identityScheme.copy(
-            primary = Color(prefs.themePrimary),
-            secondary = Color(prefs.themeSecondary),
-            tertiary = Color(prefs.themeAccent),
-            background = Color(prefs.themeBackground),
-            surface = Color(prefs.themeSurface),
-            surfaceVariant = Color(prefs.themeCard),
-            onBackground = Color(prefs.themeText),
-            onSurface = Color(prefs.themeText),
-            onSurfaceVariant = Color(prefs.themeIcon),
-            outline = Color(prefs.themeBorder),
-            outlineVariant = Color(prefs.themeBorder),
+            primary = sem.primary,
+            secondary = sem.secondary,
+            tertiary = sem.accent,
+            background = sem.background,
+            surface = sem.surface,
+            surfaceVariant = sem.card,
+            onBackground = sem.text,
+            onSurface = sem.text,
+            onSurfaceVariant = sem.icon,
+            outline = sem.border,
+            outlineVariant = sem.border,
         )
         prefs.customColorEnabled -> identityScheme.copy(primary = seed)
         prefs.dynamicColor && prefs.identity == 0 &&
@@ -201,9 +206,9 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         )
     } else baseScheme
     val schemeWithAlpha = colorScheme.copy(
-        surfaceVariant = colorScheme.surfaceVariant.copy(alpha = prefs.surfaceAlpha.coerceIn(0.4f, 1f)),
+        surfaceVariant = colorScheme.surfaceVariant.copy(alpha = globalTokens.surfaceAlpha),
         surface = if (prefs.themeMode == ThemeMode.AMOLED) colorScheme.surface
-            else colorScheme.surface.copy(alpha = prefs.surfaceAlpha.coerceIn(0.4f, 1f)),
+            else colorScheme.surface.copy(alpha = globalTokens.surfaceAlpha),
     )
     val importedFamily = remember(prefs.importedFontPath) {
         if (prefs.importedFontPath.isBlank()) null else runCatching {
@@ -222,11 +227,11 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
     val baseTypography = androidx.compose.material3.Typography()
     fun styled(t: androidx.compose.ui.text.TextStyle) = t.copy(
         fontFamily = fontFamily,
-        fontSize = t.fontSize * prefs.fontScaleGlobal.coerceIn(0.8f, 1.4f),
+        fontSize = t.fontSize * globalTokens.fontScale,
         fontWeight = androidx.compose.ui.text.font.FontWeight(
-            prefs.fontWeightGlobal.coerceIn(300, 800),
+            globalTokens.fontWeight,
         ),
-        letterSpacing = prefs.letterSpacingEm.coerceIn(-0.02f, 0.12f).sp,
+        letterSpacing = globalTokens.letterSpacingEm.sp,
     )
     val typography = baseTypography.copy(
         displayLarge = styled(baseTypography.displayLarge),
@@ -238,8 +243,8 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         bodySmall = styled(baseTypography.bodySmall),
         labelMedium = styled(baseTypography.labelMedium),
     )
-    val corner = when (prefs.cornerStyle) { 0 -> 0.dp; 2 -> 28.dp; else -> 12.dp }
-    val buttonCorner = when (prefs.buttonShape) { 1 -> 50.dp; 2 -> 4.dp; else -> 20.dp }
+    val corner = globalTokens.component.cardRadius
+    val buttonCorner = globalTokens.component.buttonRadius
     val shapes = androidx.compose.material3.Shapes(
         extraSmall = RoundedCornerShape(buttonCorner),
         small = RoundedCornerShape(buttonCorner),
@@ -248,7 +253,7 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         extraLarge = RoundedCornerShape(corner),
     )
     androidx.compose.runtime.CompositionLocalProvider(
-        LocalDesignTokens provides designTokensFrom(prefs),
+        LocalDesignTokens provides globalTokens,
     ) {
         MaterialTheme(colorScheme = schemeWithAlpha, typography = typography, shapes = shapes, content = content)
     }
@@ -286,7 +291,7 @@ private fun AutoLyricsApp() {
     }
 
     AutoLyricsTheme(prefs) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(modifier = Modifier.fillMaxSize(), color = LocalDesignTokens.current.semantic.background) {
             AppContent(prefs, ::updatePrefs)
         }
     }
@@ -647,6 +652,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     }
 
     if (showPlayer && currentSong != null) {
+      ProvideScreenTokens(prefs, TokenScreen.REPRODUCTOR) {
         PlayerScreen(
             song = currentSong!!,
             isPlaying = isPlaying,
@@ -674,12 +680,21 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                 }
             },
         )
+      }
         return
     }
 
+    ProvideScreenTokens(prefs, TokenScreen.BIBLIOTECA) {
     Scaffold(
         topBar = {
+            val libTokens = LocalDesignTokens.current
             TopAppBar(
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = libTokens.semantic.surface.copy(alpha = libTokens.surfaceAlpha),
+                    titleContentColor = libTokens.semantic.text,
+                    navigationIconContentColor = libTokens.semantic.icon,
+                    actionIconContentColor = libTokens.semantic.icon,
+                ),
                 title = { Text(groupFilter?.second ?: "AutoLyrics") },
                 navigationIcon = {
                     if (groupFilter != null) {
@@ -701,7 +716,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                     // Herencia: tokens con override de componente MiniPlayer.
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalDesignTokens provides designTokensFrom(
-                            prefs, screen = "Biblioteca", component = "MiniPlayer"),
+                            prefs, TokenScreen.BIBLIOTECA, TokenComponent.MINI_PLAYER),
                     ) {
                     MiniPlayer(
                         song = currentSong!!,
@@ -712,7 +727,8 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                     )
                     }
                 }
-                NavigationBar {
+                val navTokens = LocalDesignTokens.current
+                NavigationBar(containerColor = navTokens.semantic.bar.copy(alpha = navTokens.surfaceAlpha)) {
                     NavigationBarItem(
                         selected = tab == Tab.SONGS && groupFilter == null,
                         onClick = { tab = Tab.SONGS; groupFilter = null },
@@ -741,18 +757,19 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             }
         },
     ) { padding ->
+        val libTokens = LocalDesignTokens.current
         Column(modifier = Modifier.padding(padding).fillMaxSize()
             .background(
                 when (prefs.bgLibraryStyle) {
                     1 -> androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background))
+                        listOf(libTokens.semantic.background, libTokens.semantic.background))
                     2 -> androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color(prefs.gradientStart), Color(prefs.gradientEnd)))
+                        listOf(libTokens.semantic.gradientStart, libTokens.semantic.gradientEnd))
                     3 -> androidx.compose.ui.graphics.Brush.verticalGradient(
                         listOf(Color.Black, Color.Black))
                     else -> androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                            MaterialTheme.colorScheme.background))
+                        listOf(libTokens.semantic.primary.copy(alpha = 0.18f),
+                            libTokens.semantic.background))
                 },
             )) {
             if (!hasPermission) {
@@ -776,6 +793,13 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = libTokens.semantic.accent,
+                        unfocusedBorderColor = libTokens.semantic.border,
+                        focusedTextColor = libTokens.semantic.text,
+                        unfocusedTextColor = libTokens.semantic.text,
+                        cursorColor = libTokens.semantic.accent,
+                    ),
                 )
                 when {
                     groupFilter != null || tab == Tab.SONGS -> {
@@ -824,13 +848,16 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         }
     }
 
+    } // fin tokens Biblioteca
     if (showSettings) {
+      ProvideScreenTokens(prefs, TokenScreen.AJUSTES) {
         SettingsDialog(
             prefs = prefs,
             allSongs = songs,
             onDismiss = { showSettings = false },
             onChange = updatePrefs,
         )
+      }
     }
 }
 
@@ -845,7 +872,7 @@ private fun PermissionRequest(onRequest: () -> Unit) {
             Icons.Filled.LibraryMusic,
             contentDescription = null,
             modifier = Modifier.size(72.dp),
-            tint = MaterialTheme.colorScheme.primary,
+            tint = LocalDesignTokens.current.semantic.accent,
         )
         Spacer(Modifier.height(16.dp))
         Text(
@@ -880,10 +907,11 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, round: Boolean = false) {
     LaunchedEffect(song.id) {
         bitmap = withContext(Dispatchers.IO) { loadArtwork(context, song, 256) }
     }
-    val shape = if (round) CircleShape else RoundedCornerShape(14.dp)
+    val tokens = LocalDesignTokens.current
+    val shape = if (round) CircleShape else RoundedCornerShape(tokens.component.coverRadius)
     Box(
         modifier = modifier.clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(tokens.semantic.card.copy(alpha = tokens.surfaceAlpha)),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
@@ -898,7 +926,7 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, round: Boolean = false) {
             Icon(
                 Icons.Filled.MusicNote,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = tokens.semantic.icon,
             )
         }
     }
@@ -906,6 +934,8 @@ fun Artwork(song: Song, modifier: Modifier = Modifier, round: Boolean = false) {
 
 @Composable
 private fun SongList(songs: List<Song>, currentSong: Song?, prefs: Prefs, onClick: (Int) -> Unit) {
+    // Tokens Biblioteca->Tarjetas: la tarjeta de canción hereda override.
+    val tokens = designTokensFrom(prefs, TokenScreen.BIBLIOTECA, TokenComponent.TARJETAS)
     val coverDp = when (prefs.libraryCoverSize) { 0 -> 40.dp; 2 -> 72.dp; else -> 52.dp }
     if (prefs.libraryGrid) {
         val gap = when (prefs.libraryDensity) { 0 -> 6.dp; 2 -> 18.dp; else -> 12.dp }
@@ -924,18 +954,17 @@ private fun SongList(songs: List<Song>, currentSong: Song?, prefs: Prefs, onClic
             items(songs.size, key = { songs[it].id }) { index ->
                 val song = songs[index]
                 Column(modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(tokens.component.cardRadius))
                         .background(
                             when (prefs.libraryCardStyle) {
                                 1 -> Color.Transparent
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                                    .copy(alpha = 0.55f)
+                                else -> tokens.glassCard.copy(alpha = 0.55f)
                             },
                         )
                         .then(
                             if (prefs.libraryCardStyle == 2) Modifier.border(
-                                1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                                RoundedCornerShape(16.dp),
+                                1.dp, tokens.semantic.accent.copy(alpha = 0.7f),
+                                RoundedCornerShape(tokens.component.cardRadius),
                             ) else Modifier,
                         )
                         .clickable { onClick(index) }
@@ -943,13 +972,13 @@ private fun SongList(songs: List<Song>, currentSong: Song?, prefs: Prefs, onClic
                     Artwork(song, Modifier.fillMaxWidth().aspectRatio(1f))
                     Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontWeight = if (song.id == currentSong?.id) FontWeight.Bold else null,
-                        color = if (song.id == currentSong?.id) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
+                        color = if (song.id == currentSong?.id) tokens.semantic.accent
+                            else tokens.semantic.text,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 6.dp))
                     Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = tokens.mutedText)
                 }
             }
         }
@@ -965,9 +994,9 @@ private fun SongList(songs: List<Song>, currentSong: Song?, prefs: Prefs, onClic
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = if (song.id == currentSong?.id) FontWeight.Bold else null,
                         color = if (song.id == currentSong?.id) {
-                            MaterialTheme.colorScheme.primary
+                            tokens.semantic.accent
                         } else {
-                            MaterialTheme.colorScheme.onSurface
+                            tokens.semantic.text
                         },
                     )
                 },
@@ -993,6 +1022,7 @@ private fun GroupList(
     shortNames: Boolean,
     onClick: (String) -> Unit,
 ) {
+    val tokens = LocalDesignTokens.current
     if (groups.isEmpty()) {
         EmptyMessage("No se encontraron canciones en el almacenamiento interno.")
         return
@@ -1015,7 +1045,21 @@ private fun GroupList(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                leadingContent = { icon() },
+                leadingContent = {
+                    // Referencia: iconos de biblioteca circulares en acento.
+                    Box(
+                        modifier = Modifier.size(tokens.component.iconCircleSize)
+                            .clip(CircleShape)
+                            .background(tokens.semantic.accent.copy(alpha = 0.16f))
+                            .border(1.dp, tokens.accentRing, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.compose.material3.LocalContentColor provides
+                                tokens.semantic.accent,
+                        ) { icon() }
+                    }
+                },
                 modifier = Modifier.clickable { onClick(name) },
             )
         }
@@ -1047,18 +1091,20 @@ private fun MiniPlayer(
             Artwork(song, Modifier.size(48.dp))
             Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold)
+                    fontWeight = FontWeight.SemiBold, color = tokens.semantic.text)
                 Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall)
+                    style = MaterialTheme.typography.bodySmall, color = tokens.mutedText)
             }
             IconButton(onClick = onPlayPause) {
                 Icon(
                     if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                    tint = tokens.semantic.accent,
                 )
             }
             IconButton(onClick = onNext) {
-                Icon(Icons.Filled.SkipNext, contentDescription = "Siguiente")
+                Icon(Icons.Filled.SkipNext, contentDescription = "Siguiente",
+                    tint = tokens.semantic.icon)
             }
         }
     }
