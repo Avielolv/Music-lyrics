@@ -240,3 +240,110 @@ solo preview), editor por bloques, fondos/efectos completos,
 rendimiento FFT/portadas, DSP/EQ resto, README v4, APK release y
 validación física en Redmi Note 13 (checklist arriba + temas de
 referencia, Elementos UI, export/import tema, scroll manual).
+
+## Actualización 2027-01-02 — BLOQUE 1: tokens consumidos en pantallas reales
+
+Main en verde: run **#92** (53291564288, `aaf0701`, 4m09s), artefacto
+`autolyrics-debug-apk` 35.3 MB,
+digest sha256:cf9142e9840f2e00411399da99f19a24eaa38666ffd5cdeabeff885deb45fa70.
+`assembleDebug` depende de `testDebugUnitTest`: **12 pruebas unitarias
+verdes en CI** (8 previas + 4 nuevas de este bloque). Compilado no es
+probado en teléfono: todo lo visual queda IMPLEMENTADO, PENDIENTE DE
+PRUEBA en el Redmi Note 13.
+
+### Qué consume tokens ahora (herencia Global→Pantalla→Componente)
+- **Núcleo** (`DesignTokens.kt`): `ProvideScreenTokens(prefs, pantalla,
+  componente)`, constantes `TokenScreen`/`TokenComponent`, resolución
+  pura `resolveRoleArgb` (componente > pantalla > global),
+  `readableOnArgb` (negro/blanco por luminancia) y derivados
+  `mutedText`, `glassCard`, `accentRing`, `onPrimary`; tamaños de
+  componente `playControlSize` e `iconCircleSize`.
+- **Tema** (`MainActivity.kt`): el esquema Material, tipografía
+  (escala/peso/letter-spacing), formas (esquinas/botón) y alfa de
+  superficie se derivan de los tokens globales, no de `prefs.theme*`
+  sueltos. Identidades/seed/dynamic siguen como presets.
+- **Biblioteca** (pantalla Biblioteca): TopAppBar, NavigationBar,
+  fondo/degradado, buscador, lista y cuadrícula de canciones
+  (Tarjetas), iconos de grupo circulares en acento con anillo
+  (referencia), portadas con `coverRadius`, MiniPlayer (componente
+  MiniPlayer) con textos/iconos token.
+- **Reproductor** (pantalla Reproductor): fondo degradado token,
+  TopAppBar, portada glass con anillo de acento, título/artista/badge,
+  seekbar fina con colores de Barras, controles circulares glass con
+  anillo de acento y play degradado primary→accent con icono
+  `onPrimary` (componente Controles), diálogos avanzado/ajustes/
+  carpetas/licencias. La paleta de diseños con tema propio sale de los
+  tokens Reproductor (`PlayerDesigns.specFor`); sin tema propio manda
+  el preset del diseño. Miniaturas Material You desde tokens.
+- **EQ** (Reproductor→Barras): diálogo de ecualizador completo
+  (bandas, bass, virtualizer, loudness, sliders DSP) y galería
+  AdvancedEq: barras con degradado accent→primary (negativo = rol
+  error de Material, único `colorScheme` restante junto a la
+  construcción del esquema), tarjetas glass con radio token.
+- **Ajustes** (pantalla Ajustes): preview de personalización y
+  secciones de Customization, perfiles por sección
+  (SectionProfiles), fidelidad y diagnóstico de audio desde tokens.
+  Los editores de color muestran/editan el valor real (legítimo).
+- **Letras** (pantalla Letras): cabecera, fondo, offset, línea actual
+  y ajustes Aa desde tokens; los presets de modo (karaoke/papel/cine/
+  inmersivo) y los colores específicos de letra
+  (`lyricsColorCurrent/Prev/Next/Highlight`) quedan como defaults del
+  usuario, pero un override de pantalla Letras (background/gradient/
+  text) en el Studio manda sobre el preset.
+- **Visualizador**: colores por defecto desde tokens (la config
+  explícita del visualizador sigue mandando).
+
+Resultado medible: `MaterialTheme.colorScheme` solo queda en la
+construcción del esquema (`AutoLyricsTheme`) y en el rol `error`
+(EQ/SectionProfiles), que no tiene rol token. Literales `Color(0x…)`
+restantes: presets de identidad/tema, diseños de reproductor, modos
+de letras y visualizador, legítimos como defaults.
+
+### Pruebas añadidas (4, total 12)
+Aislamiento de overrides por pantalla (Reproductor no tiñe
+Biblioteca/Letras/Ajustes, reset por nivel), componente gana a
+pantalla en Controles/Barras/Tarjetas/MiniPlayer/Botones,
+`resolveRoleArgb` + `readableOnArgb` (incl. lima Midnight) y
+derivados de componente (tamaños, alfas, `onPrimary`).
+
+### Iteraciones CI de este bloque
+- #88/#89 rojos: `tokens` usado sin definir en diálogos
+  (avanzado/ajustes/carpetas/EQ y licencias FFmpeg) por reemplazo
+  global de `onSurfaceVariant`. Sin log accesible (anotaciones solo
+  con exit code), se localizó por bisect: #90 verde sin
+  MainActivity/PlayerScreen, #91 verde reaplicando MainActivity,
+  #92 verde con PlayerScreen corregido.
+
+### Workflow y toolchain (autorización 2027-01-02)
+- Workflow modificado **en local** (commit `8756e05`): paso explícito
+  `testDebugUnitTest`, `assembleDebug`, `assembleRelease` **sin
+  firmar** (el proyecto no tiene signingConfig ni keystore; no se
+  suben secretos) como artefacto separado
+  `autolyrics-release-apk-unsigned`, caché Gradle, licencias SDK y
+  errores de Gradle como anotaciones `::error::`. El disparo ya
+  incluía el path del propio workflow.
+- **No se pudo empujar**: la GitHub App de Muse devuelve 403
+  «Resource not accessible by integration» al crear el árbol con
+  `.github/workflows/android-apk.yml` (sin permiso `workflows`).
+  Hasta que Abiel lo empuje o se amplíe el permiso de la App, CI
+  sigue con el workflow anterior (assembleDebug + unitarias por
+  dependencia, sin release). El APK release sigue sin compilar.
+- Toolchain local instalado en `~/workspace/toolchain` (JDK 17
+  Temurin + platform/build-tools 35): **no usable para validar**,
+  el daemon de Gradle muere al recibir el build en esta VM
+  («Could not receive a message from the daemon», también en
+  directorio vacío y con entorno mínimo). La compilación válida
+  sigue siendo el workflow.
+
+### Clasificación
+| Etapa | Estado |
+|---|---|
+| 5 P1 tokens | IMPLEMENTADO, PENDIENTE DE PRUEBA (consumo en reproductor/EQ/biblioteca/ajustes/letras + herencia por pantalla/componente; unitarias 12/12 en CI) |
+| 7 P1 Studio | PARCIAL avanzado (sin cambio: editor por bloques con + y fondos completos pendientes) |
+| 12 APK/pruebas | PARCIAL (debug verde #92 + 12 unitarias; release sin compilar, workflow nuevo bloqueado por permiso de la App) |
+
+Sigue (bloque 2): editor por bloques con +, fondos/efectos completos,
+empujar el workflow nuevo (permiso `workflows` o push de Abiel) para
+release sin firmar en CI, rendimiento FFT/portadas, README v4 y
+validación física en Redmi Note 13 (temas, overrides por pantalla/
+componente visibles en cada pantalla, EQ, letras, mini reproductor).
