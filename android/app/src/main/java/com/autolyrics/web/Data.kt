@@ -819,7 +819,8 @@ fun formatDuration(ms: Long): String {
 }
 
 
-// Perfil de personalización exportable/importable (JSON, sin carpetas ni EQ)
+// Perfil completo exportable/importable (JSON, los 120 campos de Prefs).
+// Rutas locales (fondo/fuente) viajan pero al importar solo se aplican si el archivo existe.
 fun Prefs.toProfileJson(): String = JSONObject().apply {
     put("app", "Music-lyrics"); put("version", 4); put("schema", 4)
     put("themeMode", themeMode.name); put("dynamicColor", dynamicColor)
@@ -876,6 +877,28 @@ fun Prefs.toProfileJson(): String = JSONObject().apply {
     put("visualizerUseThemeColor", visualizerUseThemeColor)
     put("visualizerColorArgb", visualizerColorArgb)
     put("visualizerShowPeakCaps", visualizerShowPeakCaps)
+    // V4 persistencia completa: carpetas, EQ/DSP, reproducción y rutas.
+    put("onlySelectedFolders", onlySelectedFolders)
+    put("excludedFolders", JSONArray(excludedFolders.toList()))
+    put("includedFolders", JSONArray(includedFolders.toList()))
+    put("eqEnabled", eqEnabled); put("eqPreset", eqPreset)
+    put("eqBandsMb", JSONArray(eqBandsMb))
+    put("bassBoost", bassBoost); put("virtualizer", virtualizer)
+    put("loudnessMb", loudnessMb); put("eqParametric", eqParametric)
+    put("parametricBands", parametricBands)
+    put("customBackgroundPath", customBackgroundPath)
+    put("dspEnabled", dspEnabled); put("dspPreampMb", dspPreampMb)
+    put("dspBassMb", dspBassMb); put("dspTrebleMb", dspTrebleMb)
+    put("dspBalance", dspBalance); put("dspWidth", dspWidth)
+    put("dspCrossfeed", dspCrossfeed); put("dspCompressor", dspCompressor)
+    put("dspLimiter", dspLimiter); put("dspNormalize", dspNormalize)
+    put("dspFirEnabled", dspFirEnabled); put("dspFirCutoffKhz", dspFirCutoffKhz)
+    put("crossfadeSec", crossfadeSec); put("replayGainMode", replayGainMode)
+    put("fadeMs", fadeMs); put("playbackSpeed", playbackSpeed.toDouble())
+    put("lyricsOffsetMs", lyricsOffsetMs)
+    put("visualizerEnabled", visualizerEnabled)
+    put("resumeEnabled", resumeEnabled)
+    put("importedFontPath", importedFontPath)
 }.toString(2)
 
 fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
@@ -886,6 +909,12 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
     val schema = o.optInt("schema", o.optInt("version", 1))
     require(schema in 1..4) { "Esquema de perfil no soportado: $schema" }
     val hex = o.optString("customColorHex", "").removePrefix("#")
+    fun strSet(key: String, cur: Set<String>): Set<String> =
+        o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { v -> v.isNotBlank() } }.toSet() } ?: cur
+    fun intList(key: String, cur: List<Int>): List<Int> =
+        o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: cur
+    fun localPath(key: String, cur: String): String =
+        o.optString(key, cur).takeIf { it.isNotBlank() && File(it).exists() } ?: cur
     copy(
         themeMode = runCatching { ThemeMode.valueOf(o.optString("themeMode", themeMode.name)) }.getOrDefault(themeMode),
         dynamicColor = o.optBoolean("dynamicColor", dynamicColor),
@@ -979,5 +1008,37 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
         visualizerUseThemeColor = o.optBoolean("visualizerUseThemeColor", visualizerUseThemeColor),
         visualizerColorArgb = o.optInt("visualizerColorArgb", visualizerColorArgb),
         visualizerShowPeakCaps = o.optBoolean("visualizerShowPeakCaps", visualizerShowPeakCaps),
+        onlySelectedFolders = o.optBoolean("onlySelectedFolders", onlySelectedFolders),
+        excludedFolders = strSet("excludedFolders", excludedFolders),
+        includedFolders = strSet("includedFolders", includedFolders),
+        eqEnabled = o.optBoolean("eqEnabled", eqEnabled),
+        eqPreset = o.optString("eqPreset", eqPreset),
+        eqBandsMb = intList("eqBandsMb", eqBandsMb),
+        bassBoost = o.optInt("bassBoost", bassBoost).coerceIn(0, 1000),
+        virtualizer = o.optInt("virtualizer", virtualizer).coerceIn(0, 1000),
+        loudnessMb = o.optInt("loudnessMb", loudnessMb).coerceIn(-3000, 3000),
+        eqParametric = o.optBoolean("eqParametric", eqParametric),
+        parametricBands = o.optString("parametricBands", parametricBands),
+        customBackgroundPath = localPath("customBackgroundPath", customBackgroundPath),
+        dspEnabled = o.optBoolean("dspEnabled", dspEnabled),
+        dspPreampMb = o.optInt("dspPreampMb", dspPreampMb).coerceIn(-2400, 2400),
+        dspBassMb = o.optInt("dspBassMb", dspBassMb).coerceIn(-2400, 2400),
+        dspTrebleMb = o.optInt("dspTrebleMb", dspTrebleMb).coerceIn(-2400, 2400),
+        dspBalance = o.optInt("dspBalance", dspBalance).coerceIn(-100, 100),
+        dspWidth = o.optInt("dspWidth", dspWidth).coerceIn(0, 200),
+        dspCrossfeed = o.optInt("dspCrossfeed", dspCrossfeed).coerceIn(0, 100),
+        dspCompressor = o.optInt("dspCompressor", dspCompressor).coerceIn(0, 100),
+        dspLimiter = o.optBoolean("dspLimiter", dspLimiter),
+        dspNormalize = o.optBoolean("dspNormalize", dspNormalize),
+        dspFirEnabled = o.optBoolean("dspFirEnabled", dspFirEnabled),
+        dspFirCutoffKhz = o.optInt("dspFirCutoffKhz", dspFirCutoffKhz).coerceIn(8, 20),
+        crossfadeSec = o.optInt("crossfadeSec", crossfadeSec).coerceIn(0, 12),
+        replayGainMode = o.optInt("replayGainMode", replayGainMode).coerceIn(0, 2),
+        fadeMs = o.optInt("fadeMs", fadeMs).coerceIn(0, 5000),
+        playbackSpeed = o.optDouble("playbackSpeed", playbackSpeed.toDouble()).toFloat().coerceIn(0.5f, 2f),
+        lyricsOffsetMs = o.optInt("lyricsOffsetMs", lyricsOffsetMs).coerceIn(-10000, 10000),
+        visualizerEnabled = o.optBoolean("visualizerEnabled", visualizerEnabled),
+        resumeEnabled = o.optBoolean("resumeEnabled", resumeEnabled),
+        importedFontPath = localPath("importedFontPath", importedFontPath),
     )
 }.getOrNull()

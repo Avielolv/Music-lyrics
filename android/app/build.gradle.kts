@@ -83,6 +83,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 // FFmpeg LGPL: descarga el release público de ffmpeg-android-build y deja
@@ -130,3 +131,7 @@ val fetchFfmpeg by tasks.registering {
 }
 
 tasks.named("preBuild") { dependsOn(fetchFfmpeg) }
+
+// V4: el workflow solo corre assembleDebug; enganchar las unitarias a
+// esa tarea hace que CI las ejecute sin modificar el workflow.
+tasks.named("assembleDebug") { dependsOn("testDebugUnitTest") }

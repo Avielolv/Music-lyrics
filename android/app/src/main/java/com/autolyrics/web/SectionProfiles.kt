@@ -329,7 +329,7 @@ object SectionProfileCodec {
         ProfileSection.PLAYER_DESIGN -> listOf("roundCover", "backgroundStyle", "customBackgroundPath", "controlSize", "playerLayout", "coverShape", "coverScale", "controlSpacing", "showShuffleRepeat", "progressStyle")
         ProfileSection.LYRICS -> listOf("lyricsFontScale", "lyricsOffsetMs", "lyricsMode", "lyricsCurrentSp", "lyricsPrevSp", "lyricsNextSp", "lyricsWeight", "lyricsLineSpacing", "lyricsAlign", "lyricsMarginDp", "lyricsColorCurrent", "lyricsColorPrev", "lyricsColorNext", "lyricsColorHighlight", "lyricsShadow", "lyricsOutline", "lyricsAutoHideControls")
         ProfileSection.AUDIO -> listOf("eqEnabled", "eqPreset", "eqBandsMb", "bassBoost", "virtualizer", "loudnessMb", "eqParametric", "parametricBands", "dspEnabled", "dspPreampMb", "dspBassMb", "dspTrebleMb", "dspBalance", "dspWidth", "dspCrossfeed", "dspCompressor", "dspLimiter", "dspNormalize", "dspFirEnabled", "dspFirCutoffKhz", "crossfadeSec", "replayGainMode", "fadeMs", "playbackSpeed", "resumeEnabled")
-        ProfileSection.VISUALIZER -> listOf("visualizerEnabled")
+        ProfileSection.VISUALIZER -> listOf("visualizerEnabled", "visualizerStyle", "visualizerSensitivity", "visualizerBarCount", "visualizerHeightDp", "visualizerSizeScale", "visualizerAlpha", "visualizerIntensity", "visualizerFallSpeed", "visualizerSmoothing", "visualizerUseThemeColor", "visualizerColorArgb", "visualizerShowPeakCaps")
         ProfileSection.GESTURES -> listOf("swipeGestures", "doubleTapGesture", "lyricsPinchZoom", "lyricsSwipeSong", "lyricsDoubleTapPause", "lyricsTapControls")
         ProfileSection.LIBRARY -> listOf("shortFolders", "onlySelectedFolders", "excludedFolders", "includedFolders", "libraryGrid", "libraryCoverSize", "libraryColumns", "libraryDensity", "librarySort", "libraryCardStyle", "showTabFolders", "showTabAlbums", "showTabArtists")
     }
@@ -438,6 +438,18 @@ object SectionProfileCodec {
             }
             ProfileSection.VISUALIZER -> {
                 put("visualizerEnabled", prefs.visualizerEnabled)
+                put("visualizerStyle", prefs.visualizerStyle)
+                put("visualizerSensitivity", prefs.visualizerSensitivity.toDouble())
+                put("visualizerBarCount", prefs.visualizerBarCount)
+                put("visualizerHeightDp", prefs.visualizerHeightDp)
+                put("visualizerSizeScale", prefs.visualizerSizeScale.toDouble())
+                put("visualizerAlpha", prefs.visualizerAlpha.toDouble())
+                put("visualizerIntensity", prefs.visualizerIntensity.toDouble())
+                put("visualizerFallSpeed", prefs.visualizerFallSpeed.toDouble())
+                put("visualizerSmoothing", prefs.visualizerSmoothing.toDouble())
+                put("visualizerUseThemeColor", prefs.visualizerUseThemeColor)
+                put("visualizerColorArgb", prefs.visualizerColorArgb)
+                put("visualizerShowPeakCaps", prefs.visualizerShowPeakCaps)
             }
             ProfileSection.GESTURES -> {
                 put("swipeGestures", prefs.swipeGestures)
@@ -575,7 +587,19 @@ object SectionProfileCodec {
                 resumeEnabled = if (o.has("resumeEnabled")) o.optBoolean("resumeEnabled", current.resumeEnabled) else current.resumeEnabled,
             )
             ProfileSection.VISUALIZER -> current.copy(
-                visualizerEnabled = if (o.has("visualizerEnabled")) o.optBoolean("visualizerEnabled", current.visualizerEnabled) else current.visualizerEnabled,
+                visualizerEnabled = o.optBoolean("visualizerEnabled", current.visualizerEnabled),
+                visualizerStyle = o.optInt("visualizerStyle", current.visualizerStyle).coerceIn(0, 8),
+                visualizerSensitivity = o.optDouble("visualizerSensitivity", current.visualizerSensitivity.toDouble()).toFloat().coerceIn(0.2f, 3f),
+                visualizerBarCount = o.optInt("visualizerBarCount", current.visualizerBarCount).coerceIn(4, 64),
+                visualizerHeightDp = o.optInt("visualizerHeightDp", current.visualizerHeightDp).coerceIn(24, 240),
+                visualizerSizeScale = o.optDouble("visualizerSizeScale", current.visualizerSizeScale.toDouble()).toFloat().coerceIn(0.4f, 2.5f),
+                visualizerAlpha = o.optDouble("visualizerAlpha", current.visualizerAlpha.toDouble()).toFloat().coerceIn(0f, 1f),
+                visualizerIntensity = o.optDouble("visualizerIntensity", current.visualizerIntensity.toDouble()).toFloat().coerceIn(0f, 2f),
+                visualizerFallSpeed = o.optDouble("visualizerFallSpeed", current.visualizerFallSpeed.toDouble()).toFloat().coerceIn(0f, 1f),
+                visualizerSmoothing = o.optDouble("visualizerSmoothing", current.visualizerSmoothing.toDouble()).toFloat().coerceIn(0f, 1f),
+                visualizerUseThemeColor = o.optBoolean("visualizerUseThemeColor", current.visualizerUseThemeColor),
+                visualizerColorArgb = o.optInt("visualizerColorArgb", current.visualizerColorArgb),
+                visualizerShowPeakCaps = o.optBoolean("visualizerShowPeakCaps", current.visualizerShowPeakCaps),
             )
             ProfileSection.GESTURES -> current.copy(
                 swipeGestures = if (o.has("swipeGestures")) o.optBoolean("swipeGestures", current.swipeGestures) else current.swipeGestures,
