@@ -159,3 +159,84 @@ validación física en el Redmi Note 13.
 - [ ] Los 10 temas Studio y los 11 diseños de reproductor en pantalla real.
 - [ ] Exportar/importar perfil v4 y uno viejo v3.
 - [ ] Bluetooth, DAC USB, Android Auto, reproducción prolongada sin cortes.
+
+## Actualización 2027-01-02 (madrugada) — P1/P2 + referencias visuales
+
+Main en verde: run **#87** (53253219978, `d2f1811`), artefacto
+`autolyrics-debug-apk` 36,975,504 bytes (~35.3 MiB), digest
+sha256:bbcb82e4e1ace3c195ea2a696b4d4d86788b5fef794f4d3492ec3cd3f6613e2d.
+APK debug; release sigue sin compilar (el workflow solo corre
+assembleDebug y no se modificó CI).
+
+### Pruebas unitarias: ahora sí se ejecutan en CI
+`assembleDebug` depende de `testDebugUnitTest` vía
+`tasks.matching{}.configureEach` en `android/app/build.gradle.kts`
+(sin tocar el workflow). Causa de los runs #71–#81 en rojo:
+`tasks.named("assembleDebug")` en tiempo de configuración (la tarea
+aún no existe en AGP). Con `configureEach` + `org.json:json` de test:
+run #82 verde con 6 pruebas, #84 verde con 8, #87 verde.
+`V4CoreTest` (8): 10 temas aplican, tokens desde Prefs, round-trip
+perfil completo, perfil viejo no sobrescribe, round-trip sección
+visualizador, herencia Global→Pantalla→Componente, export/import de
+tema validado, ventana crossfade por velocidad. Una tarea
+`reportTestFailures` vuelca fallos como anotaciones `::error::`
+(los logs de Actions no son legibles sin autenticación).
+
+### Persistencia completa
+Perfil global exporta/importa los **122 campos** de Prefs (120 +
+`screenOverridesJson`/`componentOverridesJson` nuevos): carpetas,
+EQ/DSP, crossfade/ReplayGain/fade/velocidad/offset, visualizador
+completo (los 6 campos que se perdían), rutas locales solo si el
+archivo existe, ARGB con alfa, esquema v4 validado, compatibilidad
+v≤3, importación con defaults = valor actual (no sobrescribe campos
+ajenos) y clamps. Sección VISUALIZER captura/aplica sus 13 campos.
+
+### Studio / tokens / herencia
+- Administración de temas: guardar con nombre, aplicar, duplicar,
+  renombrar, eliminar, restablecer a fábrica, **exportar/importar
+  tema como archivo JSON validado** (app/kind/esquema + perfil).
+- Editor de color RGB + HEX `#AARRGGBB` + slider de transparencia +
+  restablecer opacidad, preview instantánea.
+- Herencia Global→Pantalla→Componente real: overrides JSON por
+  pantalla (Biblioteca/Reproductor/Letras/Ajustes) y componente
+  (Tarjetas/Botones/Barras/MiniPlayer/Controles) sobre 13 roles,
+  reset por nivel, editor en Studio, consumido en MiniPlayer y en
+  la preview. Tokens consumidos también en galería Studio.
+  Hardcodeados `Color(0x…)` restantes: presets de identidad/tema en
+  MainActivity (28), presets de letras (7) y visualizador (4),
+  legítimos como defaults.
+
+### Dirección visual de las 9 referencias (sin copiar marcas/assets)
+- 10 temas reajustados: Midnight lima editor, Aurora/Nature,
+  Glass magenta, Cyberwave morado/naranja, AMOLED negro/rojo,
+  Retro negro/rojo-naranja, Ocean azul verdoso, etc. Tarjetas de
+  tema con 5 muestras de color.
+- `ReferencePreview` fiel en Studio y Elementos UI: biblioteca con
+  iconos circulares en acento, portada circular glass, título/
+  artista + velocidad visible, controles circulares con anillo de
+  acento, seekbar fina con degradado, mini EQ de 10 barras y knobs
+  Bass/Treble. Todo desde tokens/Prefs reales.
+- Nueva categoría **Elementos UI**: Acento, Fondo, Iconos
+  biblioteca, Etiquetas, Esquinas, Barra progreso, Barra inferior;
+  cada control edita el ajuste real.
+- Fondos con pestañas Imágenes/Colores/Gradientes y muestras que
+  aplican fondo/degradado reales.
+
+### Letras P2
+Scroll manual pausa el auto-scroll (`isScrollInProgress`), botón
+«Volver a sincronía» y reanudación automática tras 8 s.
+
+### Clasificación actualizada
+| Etapa | Estado |
+|---|---|
+| 5 P1 tokens | IMPLEMENTADO, PENDIENTE DE PRUEBA (herencia + consumo MiniPlayer/Studio/preview; no todas las pantallas consumen tokens aún) |
+| 6 P1 persistencia | IMPLEMENTADO Y VERIFICADO en unitarias CI (122/122 round-trip); pendiente prueba en teléfono |
+| 7 P1 Studio | PARCIAL avanzado (10 temas, administración+export/import, herencia, Elementos UI, Fondos por pestañas; editor por bloques con + y fondos imagen/saturación completos siguen pendientes) |
+| 10 P2 letras | PARCIAL (scroll manual + volver a sincronía; karaoke editor completo pendiente) |
+| 12 APK/pruebas | PARCIAL (debug verde #87 + 8 unitarias en CI; release sin compilar) |
+
+Sigue: tokens en toda la UI (reproductor/EQ/biblioteca reales, no
+solo preview), editor por bloques, fondos/efectos completos,
+rendimiento FFT/portadas, DSP/EQ resto, README v4, APK release y
+validación física en Redmi Note 13 (checklist arriba + temas de
+referencia, Elementos UI, export/import tema, scroll manual).
