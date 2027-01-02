@@ -135,3 +135,21 @@ tasks.named("preBuild") { dependsOn(fetchFfmpeg) }
 // V4: el workflow solo corre assembleDebug; enganchar las unitarias a
 // esa tarea hace que CI las ejecute sin modificar el workflow.
 tasks.named("assembleDebug") { dependsOn("testDebugUnitTest") }
+
+// V4 diagnóstico CI: vuelca fallos de unitarias como anotaciones ::error::
+// (los logs de Actions no son legibles sin autenticación).
+val reportTestFailures by tasks.registering {
+    doLast {
+        val dir = layout.buildDirectory.dir("test-results/testDebugUnitTest").get().asFile
+        dir.listFiles { f -> f.name.endsWith(".xml") }?.forEach { f ->
+            val text = f.readText()
+            Regex("""<failure message="([^"]*)"""").findAll(text).forEach { m ->
+                println("::error title=UnitTest::" + m.groupValues[1].take(400))
+            }
+            Regex("""<error message="([^"]*)"""").findAll(text).forEach { m ->
+                println("::error title=UnitTest::" + m.groupValues[1].take(400))
+            }
+        }
+    }
+}
+tasks.named("testDebugUnitTest") { finalizedBy(reportTestFailures) }
