@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@RunWith(RobolectricTestRunner::class)
 class V4CoreTest {
     @Test fun studioThemesAreTenAndApply() {
         assertEquals(10, StudioThemes.size)
