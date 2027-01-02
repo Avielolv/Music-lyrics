@@ -53,9 +53,6 @@ android {
     buildFeatures {
         compose = true
     }
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -86,7 +83,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("org.json:json:20240303")
 }
 
 // FFmpeg LGPL: descarga el release público de ffmpeg-android-build y deja
