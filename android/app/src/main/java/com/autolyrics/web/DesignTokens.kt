@@ -1,6 +1,9 @@
 package com.autolyrics.web
 
+import android.content.Context
 import androidx.compose.runtime.compositionLocalOf
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -116,3 +119,33 @@ val StudioThemes: List<StudioTheme> = listOf(
     // Custom Studio: no pisa colores; activa tema propio para editar roles.
     StudioTheme("Custom Studio") { it.copy(useCustomTheme = true) },
 )
+
+/** Tema guardado por el usuario en el Studio (nombre + perfil JSON v4). */
+data class SavedTheme(val name: String, val profileJson: String)
+
+/**
+ * Administración de temas del Studio: crear/guardar, duplicar, renombrar,
+ * eliminar. Exportar/importar reutiliza el perfil JSON validado de Data.kt.
+ * Persistencia en SharedPreferences propio, esquema versionado.
+ */
+class SavedThemeStore(context: Context) {
+    private val sp = context.getSharedPreferences("studio_themes", Context.MODE_PRIVATE)
+
+    fun load(): List<SavedTheme> = runCatching {
+        val arr = JSONArray(sp.getString(KEY, "[]"))
+        (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let {
+                SavedTheme(it.optString("name"), it.optString("profile"))
+                    .takeIf { t -> t.name.isNotBlank() && t.profileJson.isNotBlank() }
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun save(themes: List<SavedTheme>) {
+        val arr = JSONArray()
+        themes.forEach { arr.put(JSONObject().put("name", it.name).put("profile", it.profileJson)) }
+        sp.edit().putString(KEY, arr.toString()).putInt("schema", 1).apply()
+    }
+
+    companion object { private const val KEY = "themes_v1" }
+}

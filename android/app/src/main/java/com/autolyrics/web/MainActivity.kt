@@ -1024,16 +1024,18 @@ private fun MiniPlayer(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
 ) {
+    val tokens = LocalDesignTokens.current
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = tokens.primitive.spaceSm, vertical = 6.dp)
             .clickable { onClick() },
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            containerColor = tokens.semantic.card.copy(alpha = tokens.surfaceAlpha),
         ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(tokens.component.cardRadius),
     ) {
         Row(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(tokens.primitive.spaceSm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Artwork(song, Modifier.size(48.dp))

@@ -170,24 +170,28 @@ private fun ColorRoleEditor(label: String, argb: Int, onChange: (Int) -> Unit) {
         var r by remember(argb) { mutableStateOf(((argb shr 16) and 0xFF).toFloat()) }
         var g by remember(argb) { mutableStateOf(((argb shr 8) and 0xFF).toFloat()) }
         var b by remember(argb) { mutableStateOf((argb and 0xFF).toFloat()) }
-        var hex by remember(argb) { mutableStateOf("#%06X".format(argb and 0xFFFFFF)) }
+        var a by remember(argb) { mutableStateOf(((argb ushr 24) and 0xFF).toFloat()) }
+        var hex by remember(argb) { mutableStateOf("#%08X".format(argb)) }
         fun apply() {
-            val v = (0xFF000000 or (r.toInt().toLong() shl 16) or
+            val v = ((a.toInt().toLong() shl 24) or (r.toInt().toLong() shl 16) or
                 (g.toInt().toLong() shl 8) or b.toInt().toLong()).toInt()
-            hex = "#%06X".format(v and 0xFFFFFF)
+            hex = "#%08X".format(v)
             onChange(v)
         }
         OutlinedTextField(value = hex, onValueChange = { input ->
             hex = input
             val clean = input.trim().removePrefix("#")
-            if (clean.length == 6) clean.toLongOrNull(16)?.let {
+            if (clean.length == 8) clean.toLongOrNull(16)?.let { onChange(it.toInt()) }
+            else if (clean.length == 6) clean.toLongOrNull(16)?.let {
                 onChange((0xFF000000 or it).toInt())
             }
-        }, label = { Text("HEX #RRGGBB") }, singleLine = true,
+        }, label = { Text("HEX #AARRGGBB") }, singleLine = true,
             modifier = Modifier.width(180.dp))
         SliderRow("Rojo", r, 0f..255f, { it.toInt().toString() }) { r = it; apply() }
         SliderRow("Verde", g, 0f..255f, { it.toInt().toString() }) { g = it; apply() }
         SliderRow("Azul", b, 0f..255f, { it.toInt().toString() }) { b = it; apply() }
+        SliderRow("Transparencia (alfa)", a, 0f..255f, { it.toInt().toString() }) { a = it; apply() }
+        TextButton(onClick = { a = 255f; apply() }) { Text("Restablecer opacidad") }
     }
 }
 
@@ -253,6 +257,57 @@ fun CustomizationSections(
                 TextButton(onClick = { onChange(studio.apply(prefs)) }) { Text("Aplicar") }
             }
         }
+
+
+        SectionTitle("Mis temas guardados")
+        val themeStore = remember { SavedThemeStore(context) }
+        var savedThemes by remember { mutableStateOf(themeStore.load()) }
+        var newThemeName by remember { mutableStateOf("") }
+        var themeMsg by remember { mutableStateOf<String?>(null) }
+        fun persist(list: List<SavedTheme>) { savedThemes = list; themeStore.save(list) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = newThemeName, onValueChange = { newThemeName = it },
+                label = { Text("Nombre del tema") }, singleLine = true,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = {
+                val name = newThemeName.trim()
+                if (name.isBlank()) { themeMsg = "Ponle un nombre al tema" }
+                else {
+                    persist(savedThemes.filterNot { it.name == name } +
+                        SavedTheme(name, prefs.toProfileJson()))
+                    newThemeName = ""; themeMsg = "Tema «$name» guardado"
+                }
+            }) { Text("Guardar actual") }
+        }
+        savedThemes.forEach { saved ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(saved.name, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = {
+                    val applied = prefs.applyProfileJson(saved.profileJson)
+                    if (applied != null) { onChange(applied); themeMsg = "Tema «${saved.name}» aplicado" }
+                    else themeMsg = "Tema «${saved.name}» no válido"
+                }) { Text("Aplicar") }
+                TextButton(onClick = {
+                    persist(savedThemes + saved.copy(name = saved.name + " copia"))
+                }) { Text("Duplicar") }
+                TextButton(onClick = {
+                    if (newThemeName.isNotBlank()) {
+                        persist(savedThemes.map {
+                            if (it.name == saved.name) it.copy(name = newThemeName.trim()) else it
+                        }); newThemeName = ""
+                    } else themeMsg = "Escribe el nombre nuevo arriba y toca Renombrar"
+                }) { Text("Renombrar") }
+                TextButton(onClick = { persist(savedThemes - saved) }) { Text("Eliminar") }
+            }
+        }
+        TextButton(onClick = { onChange(Prefs()) }) {
+            Text("Restablecer todo a valores de fábrica")
+        }
+        themeMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary) }
     }
 
     if (categoryVisible("Identidad", selected, query)) {
