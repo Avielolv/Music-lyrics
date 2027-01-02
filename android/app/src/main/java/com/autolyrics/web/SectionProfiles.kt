@@ -326,7 +326,7 @@ object SectionProfileCodec {
     /** Campos de Prefs que pertenecen a cada sección (107 en total). */
     fun fieldNames(section: ProfileSection): List<String> = when (section) {
         ProfileSection.THEME -> listOf("themeMode", "dynamicColor", "seedIndex", "customColorEnabled", "customColorArgb", "surfaceAlpha", "identity", "useCustomTheme", "themePrimary", "themeSecondary", "themeAccent", "themeBackground", "themeSurface", "themeCard", "themeButton", "themeText", "themeIcon", "themeBar", "themeBorder", "gradientStart", "gradientEnd", "bgLibraryStyle", "bgLyricsStyle", "bgDarken", "bgBlurDp", "buttonShape", "fontStyle", "cornerStyle", "fontScaleGlobal", "fontWeightGlobal", "letterSpacingEm", "importedFontPath", "animationMode", "animationSpeed", "animationIntensity")
-        ProfileSection.PLAYER_DESIGN -> listOf("roundCover", "backgroundStyle", "customBackgroundPath", "controlSize", "playerLayout", "coverShape", "coverScale", "controlSpacing", "showShuffleRepeat", "progressStyle")
+        ProfileSection.PLAYER_DESIGN -> listOf("roundCover", "backgroundStyle", "customBackgroundPath", "controlSize", "playerLayout", "coverShape", "coverScale", "controlSpacing", "showShuffleRepeat", "progressStyle", "playerBlocksJson")
         ProfileSection.LYRICS -> listOf("lyricsFontScale", "lyricsOffsetMs", "lyricsMode", "lyricsCurrentSp", "lyricsPrevSp", "lyricsNextSp", "lyricsWeight", "lyricsLineSpacing", "lyricsAlign", "lyricsMarginDp", "lyricsColorCurrent", "lyricsColorPrev", "lyricsColorNext", "lyricsColorHighlight", "lyricsShadow", "lyricsOutline", "lyricsAutoHideControls")
         ProfileSection.AUDIO -> listOf("eqEnabled", "eqPreset", "eqBandsMb", "bassBoost", "virtualizer", "loudnessMb", "eqParametric", "parametricBands", "dspEnabled", "dspPreampMb", "dspBassMb", "dspTrebleMb", "dspBalance", "dspWidth", "dspCrossfeed", "dspCompressor", "dspLimiter", "dspNormalize", "dspFirEnabled", "dspFirCutoffKhz", "crossfadeSec", "replayGainMode", "fadeMs", "playbackSpeed", "resumeEnabled")
         ProfileSection.VISUALIZER -> listOf("visualizerEnabled", "visualizerStyle", "visualizerSensitivity", "visualizerBarCount", "visualizerHeightDp", "visualizerSizeScale", "visualizerAlpha", "visualizerIntensity", "visualizerFallSpeed", "visualizerSmoothing", "visualizerUseThemeColor", "visualizerColorArgb", "visualizerShowPeakCaps")
@@ -389,6 +389,7 @@ object SectionProfileCodec {
                 put("controlSpacing", prefs.controlSpacing)
                 put("showShuffleRepeat", prefs.showShuffleRepeat)
                 put("progressStyle", prefs.progressStyle)
+                put("playerBlocksJson", prefs.playerBlocksJson)
             }
             ProfileSection.LYRICS -> {
                 put("lyricsFontScale", prefs.lyricsFontScale.toDouble())
@@ -539,6 +540,10 @@ object SectionProfileCodec {
                 controlSpacing = if (o.has("controlSpacing")) o.optInt("controlSpacing", current.controlSpacing).coerceIn(0, 32) else current.controlSpacing,
                 showShuffleRepeat = if (o.has("showShuffleRepeat")) o.optBoolean("showShuffleRepeat", current.showShuffleRepeat) else current.showShuffleRepeat,
                 progressStyle = if (o.has("progressStyle")) o.optInt("progressStyle", current.progressStyle).coerceIn(0, 2) else current.progressStyle,
+                playerBlocksJson = if (o.has("playerBlocksJson")) {
+                    canonicalPlayerBlocksJson(o.optString("playerBlocksJson", current.playerBlocksJson))
+                        ?: current.playerBlocksJson
+                } else current.playerBlocksJson,
             )
             ProfileSection.LYRICS -> current.copy(
                 lyricsFontScale = if (o.has("lyricsFontScale")) o.optDouble("lyricsFontScale", current.lyricsFontScale.toDouble()).toFloat().coerceIn(0.5f, 2.2f) else current.lyricsFontScale,

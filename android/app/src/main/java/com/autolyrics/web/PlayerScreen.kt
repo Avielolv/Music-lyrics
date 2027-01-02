@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -40,7 +42,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -75,6 +80,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -116,6 +122,23 @@ fun PlayerScreen(
         designTokensFrom(prefs, TokenScreen.REPRODUCTOR, TokenComponent.BARRAS)
     }
     var showLyrics by remember { mutableStateOf(false) }
+    // V4 Bloque 2: editor por bloques con + sobre el reproductor real.
+    var editMode by remember { mutableStateOf(false) }
+    var addAtIndex by remember { mutableStateOf<Int?>(null) }
+    var colorTarget by remember { mutableStateOf<String?>(null) }
+    val blocks = prefs.playerBlocks()
+    val titleArgb = remember(prefs) {
+        designTokensFrom(prefs, TokenScreen.REPRODUCTOR, TokenComponent.TITULO)
+            .semantic.text.toArgb()
+    }
+    val artistArgb = remember(prefs) {
+        if (prefs.componentOverrideArgb(TokenComponent.ARTISTA, "text") != null) {
+            designTokensFrom(prefs, TokenScreen.REPRODUCTOR, TokenComponent.ARTISTA)
+                .semantic.text.toArgb()
+        } else {
+            designTokensFrom(prefs, TokenScreen.REPRODUCTOR).mutedText.toArgb()
+        }
+    }
     var showEq by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
     var showFidelity by remember { mutableStateOf(false) }
@@ -141,8 +164,9 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(song.id, showLyrics) {
-        if (showLyrics && lyrics == null && !loadingLyrics) {
+    val lyricsWanted = showLyrics || PlayerBlock.LYRICS in blocks
+    LaunchedEffect(song.id, lyricsWanted) {
+        if (lyricsWanted && lyrics == null && !loadingLyrics) {
             loadingLyrics = true
             lyrics = fetchLyrics(lyricsContext, song)
             loadingLyrics = false
@@ -152,13 +176,44 @@ fun PlayerScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            if (controlsVisible || !showLyrics) TopAppBar(
+            if (controlsVisible || !showLyrics || editMode) TopAppBar(
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = tokens.semantic.surface.copy(alpha = tokens.surfaceAlpha),
                     titleContentColor = tokens.semantic.text,
                     navigationIconContentColor = tokens.semantic.icon,
                 ),
-                title = { Text("Reproduciendo", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(
+                        if (editMode) "Editar reproductor" else "Reproduciendo",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                actions = {
+                    if (editMode) {
+                        IconButton(onClick = {
+                            onPrefsChange(
+                                prefs.withPlayerBlocks(DEFAULT_PLAYER_BLOCKS)
+                                    .withComponentOverride(TokenComponent.TITULO, "text", null)
+                                    .withComponentOverride(TokenComponent.ARTISTA, "text", null),
+                            )
+                        }) {
+                            Icon(Icons.Filled.RestartAlt,
+                                contentDescription = "Restablecer diseño por defecto")
+                        }
+                        IconButton(onClick = { editMode = false }) {
+                            Icon(Icons.Filled.Check, contentDescription = "Listo")
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            editMode = true
+                            showLyrics = false
+                            controlsVisible = true
+                        }) {
+                            Icon(Icons.Filled.Edit,
+                                contentDescription = "Editar diseño por bloques")
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
@@ -224,281 +279,553 @@ fun PlayerScreen(
                 )
                 Box(Modifier.fillMaxSize().background(tokens.semantic.background.copy(alpha = prefs.bgDarken.coerceIn(0f, 0.9f))))
             }
-        Column(
-            modifier = Modifier.padding(padding).fillMaxSize()
-                .padding(
-                    horizontal = if (showLyrics && !controlsVisible) 0.dp else 24.dp,
-                    vertical = if (showLyrics && !controlsVisible) 0.dp else 8.dp,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // La portada y las letras ocupan el mismo lugar: al mostrar las
-            // letras, la portada se oculta temporalmente.
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Crossfade(targetState = showLyrics, label = "portada-letras") { lyricsMode ->
-                    if (lyricsMode) {
-                      Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f)) {
-                        ProvideScreenTokens(prefs, TokenScreen.LETRAS) {
-                        LyricsStage2View(
-                            song = song,
-                            lyrics = lyrics,
-                            loading = loadingLyrics,
-                            positionMs = positionMs,
-                            prefs = prefs,
-                            offsetMs = songOffsetMs,
-                            controlsVisible = controlsVisible,
-                            onOffsetChange = {
-                                songOffsetMs = it
-                                prefsStore.saveLyricsOffset(song.id, it)
-                            },
-                            onOffsetReset = {
-                                prefsStore.clearLyricsOffset(song.id)
-                                songOffsetMs = prefs.lyricsOffsetMs
-                            },
-                            onPrefsChange = onPrefsChange,
-                            onLineClick = {
-                                onSeek((it - songOffsetMs).coerceAtLeast(0))
-                            },
-                            onNext = onNext,
-                            onPrevious = onPrevious,
-                            onPlayPause = onPlayPause,
-                            onToggleControls = { controlsVisible = !controlsVisible },
-                        )
-                        }
-                        }
-                        if (controlsVisible) TextButton(onClick = { showManualLyrics = true },
-                            modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            Text("Buscar letra manualmente / guardar .lrc")
-                        }
-                      }
-                    } else {
-                        val coverScale by animateFloatAsState(
-                            targetValue = when {
-                                prefs.animationMode == 2 -> 1f
-                                isPlaying -> 1f
-                                prefs.animationMode == 1 -> 1f - 0.01f * prefs.animationIntensity
-                                else -> 1f - 0.04f * prefs.animationIntensity.coerceIn(0f, 1.5f)
-                            },
-                            animationSpec = androidx.compose.animation.core.tween(
-                                durationMillis = (400 / prefs.animationSpeed.coerceIn(0.25f, 2.5f)).toInt(),
-                            ),
-                            label = "portada-escala",
-                        )
-                        Artwork(
-                            song,
-                            Modifier.fillMaxWidth(designSpec.coverWidthFraction)
-                                .aspectRatio(designSpec.coverAspectRatio)
-                                .scale(coverScale)
-                                .shadow(
-                                    elevation = designSpec.coverElevationDp,
-                                    shape = designSpec.coverShape(),
+        // V4 Bloque 2: el reproductor real renderiza la composición
+        // guardada (Prefs.playerBlocksJson) en orden; en modo edición
+        // cada bloque lleva cabecera subir/bajar/quitar y botones «+»
+        // entre bloques para insertar los que faltan.
+        val blockContent: @Composable ColumnScope.(PlayerBlock) -> Unit = { block ->
+            when (block) {
+                PlayerBlock.COVER -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (editMode) Modifier else Modifier.weight(1f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Crossfade(
+                            targetState = showLyrics && PlayerBlock.LYRICS !in blocks,
+                            label = "portada-letras",
+                        ) { lyricsMode ->
+                            if (lyricsMode) {
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .then(if (editMode) Modifier.height(320.dp) else Modifier.fillMaxSize()),
+                                ) {
+                                    Box(Modifier.weight(1f)) {
+                                        ProvideScreenTokens(prefs, TokenScreen.LETRAS) {
+                                            LyricsStage2View(
+                                                song = song,
+                                                lyrics = lyrics,
+                                                loading = loadingLyrics,
+                                                positionMs = positionMs,
+                                                prefs = prefs,
+                                                offsetMs = songOffsetMs,
+                                                controlsVisible = controlsVisible,
+                                                onOffsetChange = {
+                                                    songOffsetMs = it
+                                                    prefsStore.saveLyricsOffset(song.id, it)
+                                                },
+                                                onOffsetReset = {
+                                                    prefsStore.clearLyricsOffset(song.id)
+                                                    songOffsetMs = prefs.lyricsOffsetMs
+                                                },
+                                                onPrefsChange = onPrefsChange,
+                                                onLineClick = {
+                                                    onSeek((it - songOffsetMs).coerceAtLeast(0))
+                                                },
+                                                onNext = onNext,
+                                                onPrevious = onPrevious,
+                                                onPlayPause = onPlayPause,
+                                                onToggleControls = { controlsVisible = !controlsVisible },
+                                            )
+                                        }
+                                    }
+                                    if (controlsVisible) TextButton(
+                                        onClick = { showManualLyrics = true },
+                                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    ) { Text("Buscar letra manualmente / guardar .lrc") }
+                                }
+                            } else {
+                                val coverScale by animateFloatAsState(
+                                    targetValue = when {
+                                        prefs.animationMode == 2 -> 1f
+                                        isPlaying -> 1f
+                                        prefs.animationMode == 1 -> 1f - 0.01f * prefs.animationIntensity
+                                        else -> 1f - 0.04f * prefs.animationIntensity.coerceIn(0f, 1.5f)
+                                    },
+                                    animationSpec = androidx.compose.animation.core.tween(
+                                        durationMillis = (400 / prefs.animationSpeed.coerceIn(0.25f, 2.5f)).toInt(),
+                                    ),
+                                    label = "portada-escala",
                                 )
-                                .clip(designSpec.coverShape())
-                                // Referencia: portada glass con anillo de acento.
-                                .border(1.dp, tokens.accentRing, designSpec.coverShape()),
-                            round = designSpec.coverShapeKind == CoverShapeKind.CIRCLE || prefs.roundCover,
+                                Artwork(
+                                    song,
+                                    Modifier.fillMaxWidth(designSpec.coverWidthFraction)
+                                        .aspectRatio(designSpec.coverAspectRatio)
+                                        .scale(coverScale)
+                                        .shadow(
+                                            elevation = designSpec.coverElevationDp,
+                                            shape = designSpec.coverShape(),
+                                        )
+                                        .clip(designSpec.coverShape())
+                                        .border(1.dp, tokens.accentRing, designSpec.coverShape()),
+                                    round = designSpec.coverShapeKind == CoverShapeKind.CIRCLE || prefs.roundCover,
+                                )
+                            }
+                        }
+                    }
+                }
+                PlayerBlock.TITLE -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            song.title,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = designSpec.titleSizeSp.sp,
+                            ),
+                            fontWeight = FontWeight(designSpec.titleWeight),
+                            color = Color(titleArgb),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = designSpec.titleAlign,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (editMode) {
+                            Spacer(Modifier.width(12.dp))
+                            RainbowColorDot(
+                                currentArgb = titleArgb,
+                                contentDescription = "Color del título",
+                            ) { colorTarget = TokenComponent.TITULO }
+                        }
+                    }
+                }
+                PlayerBlock.ARTIST -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${song.artist} · ${song.album}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(artistArgb),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (editMode) {
+                            Spacer(Modifier.width(12.dp))
+                            RainbowColorDot(
+                                currentArgb = artistArgb,
+                                contentDescription = "Color del artista",
+                            ) { colorTarget = TokenComponent.ARTISTA }
+                        }
+                    }
+                }
+                PlayerBlock.LYRICS -> {
+                    if (showLyrics) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .then(if (editMode) Modifier.height(320.dp) else Modifier.weight(1f)),
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                ProvideScreenTokens(prefs, TokenScreen.LETRAS) {
+                                    LyricsStage2View(
+                                        song = song,
+                                        lyrics = lyrics,
+                                        loading = loadingLyrics,
+                                        positionMs = positionMs,
+                                        prefs = prefs,
+                                        offsetMs = songOffsetMs,
+                                        controlsVisible = controlsVisible,
+                                        onOffsetChange = {
+                                            songOffsetMs = it
+                                            prefsStore.saveLyricsOffset(song.id, it)
+                                        },
+                                        onOffsetReset = {
+                                            prefsStore.clearLyricsOffset(song.id)
+                                            songOffsetMs = prefs.lyricsOffsetMs
+                                        },
+                                        onPrefsChange = onPrefsChange,
+                                        onLineClick = {
+                                            onSeek((it - songOffsetMs).coerceAtLeast(0))
+                                        },
+                                        onNext = onNext,
+                                        onPrevious = onPrevious,
+                                        onPlayPause = onPlayPause,
+                                        onToggleControls = { controlsVisible = !controlsVisible },
+                                    )
+                                }
+                            }
+                            if (controlsVisible) TextButton(
+                                onClick = { showManualLyrics = true },
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            ) { Text("Buscar letra manualmente / guardar .lrc") }
+                        }
+                    } else {
+                        val currentLine = when (val l = lyrics) {
+                            is LyricsResult.Synced -> l.lines
+                                .lastOrNull { it.timeMs <= positionMs + songOffsetMs }?.text
+                                ?: l.lines.firstOrNull()?.text
+                            is LyricsResult.Plain -> l.text.lineSequence().firstOrNull()
+                            LyricsResult.NotFound -> "Sin letra encontrada"
+                            LyricsResult.Instrumental -> "Instrumental"
+                            null -> if (loadingLyrics) "Buscando letra…" else "Letras"
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(tokens.component.cardRadius))
+                                .background(tokens.glassCard.copy(alpha = 0.35f))
+                                .border(1.dp, tokens.accentRing,
+                                    RoundedCornerShape(tokens.component.cardRadius))
+                                .clickable {
+                                    showLyrics = true
+                                    controlsVisible = !(prefs.lyricsMode == 5 && prefs.lyricsTapControls)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                currentLine ?: "Letras",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.semantic.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                "Toca para ver las letras completas",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.mutedText,
+                            )
+                        }
+                    }
+                }
+                PlayerBlock.VISUALIZER -> {
+                    if (prefs.visualizerEnabled && designSpec.visualizerKind != VisualizerKind.NONE) {
+                        val vizConfig = remember(prefs) { visualizerConfigFromPrefs(prefs) }
+                        VisualizerGalleryView(
+                            style = VisualizerStyle.fromOrdinalOrDefault(prefs.visualizerStyle),
+                            config = vizConfig,
+                            isPlaying = isPlaying,
+                        )
+                    } else if (editMode) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                if (!prefs.visualizerEnabled) {
+                                    "Visualizador desactivado en Avanzado"
+                                } else {
+                                    "El diseño de reproductor actual no usa visualizador"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.mutedText,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (!prefs.visualizerEnabled) TextButton(onClick = {
+                                onPrefsChange(prefs.copy(visualizerEnabled = true))
+                            }) { Text("Activar visualizador") }
+                        }
+                    }
+                }
+                PlayerBlock.INFO -> {
+                    // Badge de fidelidad real + velocidad visible (1x de la
+                    // referencia); tocar la velocidad la cicla y persiste.
+                    var badge by remember(song.id, prefs) { mutableStateOf<String?>(null) }
+                    LaunchedEffect(song.id, prefs) {
+                        badge = withContext(Dispatchers.IO) {
+                            runCatching { probeFidelity(lyricsContext, song, prefs).verdict }.getOrNull()
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        badge?.let { text ->
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.semantic.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clip(RoundedCornerShape(50))
+                                    .border(1.dp, tokens.accentRing, RoundedCornerShape(50))
+                                    .clickable { showFidelity = true }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                        Text(
+                            if (prefs.playbackSpeed == 1.0f) "1x"
+                            else "${prefs.playbackSpeed}x".replace(".0x", "x"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.semantic.text,
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val next = speeds.firstOrNull { it > prefs.playbackSpeed + 0.001f }
+                                        ?: speeds.first()
+                                    onPrefsChange(prefs.copy(playbackSpeed = next))
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                PlayerBlock.SEEKBAR -> {
+                    var scrubbing by remember { mutableStateOf<Float?>(null) }
+                    Slider(
+                        value = scrubbing ?: if (durationMs > 0) {
+                            (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                        } else 0f,
+                        onValueChange = { scrubbing = it },
+                        onValueChangeFinished = {
+                            scrubbing?.let { onSeek((it * durationMs).toLong()) }
+                            scrubbing = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (prefs.progressStyle == 2) Modifier.height(20.dp) else Modifier),
+                        colors = androidx.compose.material3.SliderDefaults.colors(
+                            thumbColor = barTokens.semantic.accent,
+                            activeTrackColor = if (prefs.progressStyle == 1) {
+                                barTokens.semantic.accent
+                            } else {
+                                barTokens.semantic.bar
+                            },
+                            inactiveTrackColor = barTokens.semantic.border.copy(alpha = 0.45f),
+                        ),
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatDuration(positionMs), style = MaterialTheme.typography.bodySmall,
+                            color = barTokens.mutedText)
+                        Text(formatDuration(durationMs), style = MaterialTheme.typography.bodySmall,
+                            color = barTokens.mutedText)
+                    }
+                }
+                PlayerBlock.CONTROLS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = controlTokens.component.controlSpacing),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (prefs.showShuffleRepeat) IconButton(onClick = onToggleShuffle) {
+                            Icon(
+                                Icons.Filled.Shuffle,
+                                contentDescription = "Aleatorio",
+                                tint = if (shuffle) controlTokens.semantic.accent
+                                else controlTokens.mutedText,
+                            )
+                        }
+                        IconButton(
+                            onClick = onPrevious,
+                            modifier = Modifier.size(controlTokens.component.controlSize).clip(CircleShape)
+                                .background(controlTokens.glassCard.copy(alpha = 0.35f), CircleShape)
+                                .border(1.dp, controlTokens.accentRing, CircleShape),
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipPrevious,
+                                contentDescription = "Anterior",
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.size(controlTokens.component.playControlSize).clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            controlTokens.semantic.primary,
+                                            controlTokens.semantic.accent,
+                                        ),
+                                    ),
+                                )
+                                .border(1.dp, controlTokens.accentRing, CircleShape)
+                                .clickable { onPlayPause() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                                modifier = Modifier.size(42.dp),
+                                tint = controlTokens.onPrimary,
+                            )
+                        }
+                        IconButton(
+                            onClick = onNext,
+                            modifier = Modifier.size(controlTokens.component.controlSize).clip(CircleShape)
+                                .background(controlTokens.glassCard.copy(alpha = 0.35f), CircleShape)
+                                .border(1.dp, controlTokens.accentRing, CircleShape),
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipNext,
+                                contentDescription = "Siguiente",
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                        if (prefs.showShuffleRepeat) IconButton(onClick = onCycleRepeat) {
+                            Icon(
+                                if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne
+                                else Icons.Filled.Repeat,
+                                contentDescription = "Repetir",
+                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
+                                    controlTokens.semantic.accent
+                                } else {
+                                    controlTokens.mutedText
+                                },
+                            )
+                        }
+                    }
+                }
+                PlayerBlock.SECONDARY -> {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = showEq,
+                            onClick = { showEq = true },
+                            label = { Text("Ecualizador") },
+                        )
+                        FilterChip(
+                            selected = showFidelity,
+                            onClick = { showFidelity = true },
+                            label = { Text("Fidelidad") },
+                        )
+                        FilterChip(
+                            selected = showAdvanced,
+                            onClick = { showAdvanced = true },
+                            label = { Text("Avanzado") },
+                        )
+                        FilterChip(
+                            selected = showLyrics,
+                            onClick = {
+                                showLyrics = !showLyrics
+                                controlsVisible = !showLyrics ||
+                                    !(prefs.lyricsMode == 5 && prefs.lyricsTapControls)
+                            },
+                            label = { Text(if (showLyrics) "Ver portada" else "Ver letras") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Lyrics, contentDescription = null,
+                                    modifier = Modifier.size(18.dp))
+                            },
+                        )
+                        FilterChip(
+                            selected = editMode,
+                            onClick = {
+                                editMode = !editMode
+                                if (editMode) {
+                                    showLyrics = false
+                                    controlsVisible = true
+                                }
+                            },
+                            label = { Text("Editar diseño") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Edit, contentDescription = null,
+                                    modifier = Modifier.size(18.dp))
+                            },
                         )
                     }
                 }
             }
-
-            if (controlsVisible || !showLyrics) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                song.title,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontSize = designSpec.titleSizeSp.sp,
-                ),
-                fontWeight = FontWeight(designSpec.titleWeight),
-                color = tokens.semantic.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = designSpec.titleAlign,
-                modifier = if (prefs.playerLayout == 1) Modifier.fillMaxWidth() else Modifier,
-            )
-            Text(
-                "${song.artist} · ${song.album}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.mutedText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-
-            // Badge de fidelidad con datos reales (veredicto de Fidelity);
-            // tocarlo abre el panel completo. No afirma hi-res si hay
-            // resampling: el texto viene de probeFidelity.
-            val context = androidx.compose.ui.platform.LocalContext.current
-            var badge by remember(song.id, prefs) { mutableStateOf<String?>(null) }
-            LaunchedEffect(song.id, prefs) {
-                badge = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { probeFidelity(context, song, prefs).verdict }.getOrNull()
-                }
-            }
-            badge?.let { text ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tokens.semantic.accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(RoundedCornerShape(50))
-                        .border(1.dp, tokens.accentRing, RoundedCornerShape(50))
-                        .clickable { showFidelity = true }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                )
-            }
-
-            if (prefs.visualizerEnabled && designSpec.visualizerKind != VisualizerKind.NONE) {
-                Spacer(Modifier.height(10.dp))
-                val vizConfig = remember(prefs) { visualizerConfigFromPrefs(prefs) }
-                VisualizerGalleryView(
-                    style = VisualizerStyle.fromOrdinalOrDefault(prefs.visualizerStyle),
-                    config = vizConfig,
-                    isPlaying = isPlaying,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            var scrubbing by remember { mutableStateOf<Float?>(null) }
-            Slider(
-                value = scrubbing ?: if (durationMs > 0) {
-                    (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-                } else 0f,
-                onValueChange = { scrubbing = it },
-                onValueChangeFinished = {
-                    scrubbing?.let { onSeek((it * durationMs).toLong()) }
-                    scrubbing = null
-                },
-                modifier = Modifier.fillMaxWidth()
-                    .then(if (prefs.progressStyle == 2) Modifier.height(20.dp) else Modifier),
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = barTokens.semantic.accent,
-                    activeTrackColor = if (prefs.progressStyle == 1) {
-                        barTokens.semantic.accent
-                    } else {
-                        barTokens.semantic.bar
-                    },
-                    inactiveTrackColor = barTokens.semantic.border.copy(alpha = 0.45f),
-                ),
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDuration(positionMs), style = MaterialTheme.typography.bodySmall,
-                    color = barTokens.mutedText)
-                Text(formatDuration(durationMs), style = MaterialTheme.typography.bodySmall,
-                    color = barTokens.mutedText)
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = controlTokens.component.controlSpacing),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+        }
+        if (editMode) {
+            Column(
+                modifier = Modifier.padding(padding).fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (prefs.showShuffleRepeat) IconButton(onClick = onToggleShuffle) {
-                    Icon(
-                        Icons.Filled.Shuffle,
-                        contentDescription = "Aleatorio",
-                        tint = if (shuffle) controlTokens.semantic.accent
-                        else controlTokens.mutedText,
+                Text(
+                    "Toca + para añadir un bloque, usa las flechas para " +
+                        "reordenar y × para quitar. El círculo arcoíris junto " +
+                        "a título y artista cambia su color.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.mutedText,
+                    textAlign = TextAlign.Center,
+                )
+                AddBlockButton { addAtIndex = 0 }
+                if (blocks.isEmpty()) {
+                    Text(
+                        "Sin bloques: añade el primero con + o restablece el diseño.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.semantic.text,
+                        textAlign = TextAlign.Center,
                     )
                 }
-                IconButton(
-                    onClick = onPrevious,
-                    modifier = Modifier.size(controlTokens.component.controlSize).clip(CircleShape)
-                        .background(controlTokens.glassCard.copy(alpha = 0.35f), CircleShape)
-                        .border(1.dp, controlTokens.accentRing, CircleShape),
-                ) {
-                    Icon(
-                        Icons.Filled.SkipPrevious,
-                        contentDescription = "Anterior",
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier.size(controlTokens.component.playControlSize).clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    controlTokens.semantic.primary,
-                                    controlTokens.semantic.accent,
-                                ),
-                            ),
+                blocks.forEachIndexed { index, block ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .border(1.dp, tokens.accentRing, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        BlockEditHeader(
+                            block = block,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < blocks.lastIndex,
+                            onMoveUp = {
+                                onPrefsChange(prefs.withPlayerBlocks(movePlayerBlock(blocks, block, -1)))
+                            },
+                            onMoveDown = {
+                                onPrefsChange(prefs.withPlayerBlocks(movePlayerBlock(blocks, block, 1)))
+                            },
+                            onRemove = {
+                                onPrefsChange(prefs.withPlayerBlocks(removePlayerBlock(blocks, block)))
+                            },
                         )
-                        .border(1.dp, controlTokens.accentRing, CircleShape)
-                        .clickable { onPlayPause() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pausar" else "Reproducir",
-                        modifier = Modifier.size(42.dp),
-                        tint = controlTokens.onPrimary,
-                    )
+                        blockContent(block)
+                    }
+                    AddBlockButton { addAtIndex = index + 1 }
                 }
-                IconButton(
-                    onClick = onNext,
-                    modifier = Modifier.size(controlTokens.component.controlSize).clip(CircleShape)
-                        .background(controlTokens.glassCard.copy(alpha = 0.35f), CircleShape)
-                        .border(1.dp, controlTokens.accentRing, CircleShape),
-                ) {
-                    Icon(
-                        Icons.Filled.SkipNext,
-                        contentDescription = "Siguiente",
-                        modifier = Modifier.size(36.dp),
+                TextButton(onClick = {
+                    onPrefsChange(
+                        prefs.withPlayerBlocks(DEFAULT_PLAYER_BLOCKS)
+                            .withComponentOverride(TokenComponent.TITULO, "text", null)
+                            .withComponentOverride(TokenComponent.ARTISTA, "text", null),
                     )
-                }
-                if (prefs.showShuffleRepeat) IconButton(onClick = onCycleRepeat) {
-                    Icon(
-                        if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne
-                        else Icons.Filled.Repeat,
-                        contentDescription = "Repetir",
-                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
-                            controlTokens.semantic.accent
-                        } else {
-                            controlTokens.mutedText
-                        },
-                    )
-                }
+                }) { Text("Restablecer diseño por defecto") }
+                Spacer(Modifier.height(24.dp))
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = showEq,
-                onClick = { showEq = true },
-                label = { Text("Ecualizador") },
-            )
-            FilterChip(
-                selected = showFidelity,
-                onClick = { showFidelity = true },
-                label = { Text("Fidelidad") },
-            )
-            FilterChip(
-                selected = showAdvanced,
-                onClick = { showAdvanced = true },
-                label = { Text("Avanzado") },
-            )
-            FilterChip(
-                selected = showLyrics,
-                onClick = {
-                    showLyrics = !showLyrics
-                    controlsVisible = !showLyrics ||
-                        !(prefs.lyricsMode == 5 && prefs.lyricsTapControls)
-                },
-                label = { Text(if (showLyrics) "Ver portada" else "Ver letras") },
-                leadingIcon = {
-                    Icon(Icons.Filled.Lyrics, contentDescription = null, modifier = Modifier.size(18.dp))
-                },
-            )
+        } else {
+            // Fuera de edición manda la composición guardada. En letras a
+            // pantalla casi completa solo se renderiza portada/letras.
+            val visibleBlocks = if (showLyrics && !controlsVisible) {
+                blocks.filter { it == PlayerBlock.COVER || it == PlayerBlock.LYRICS }
+                    .ifEmpty { listOf(PlayerBlock.COVER) }
+            } else blocks
+            Column(
+                modifier = Modifier.padding(padding).fillMaxSize()
+                    .padding(
+                        horizontal = if (showLyrics && !controlsVisible) 0.dp else 24.dp,
+                        vertical = if (showLyrics && !controlsVisible) 0.dp else 8.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val hasFlex = visibleBlocks.any {
+                    it == PlayerBlock.COVER || (it == PlayerBlock.LYRICS && showLyrics)
+                }
+                if (!hasFlex) Spacer(Modifier.weight(1f))
+                visibleBlocks.forEachIndexed { index, block ->
+                    if (index > 0) Spacer(Modifier.height(8.dp))
+                    blockContent(block)
+                }
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(12.dp))
-            } // fin bloque de controles
         }
         }
+    }
+    addAtIndex?.let { index ->
+        AddBlockDialog(
+            available = availablePlayerBlocks(blocks),
+            onPick = { block ->
+                onPrefsChange(prefs.withPlayerBlocks(addPlayerBlock(blocks, block, index)))
+                addAtIndex = null
+            },
+            onDismiss = { addAtIndex = null },
+        )
+    }
+    colorTarget?.let { target ->
+        val isTitle = target == TokenComponent.TITULO
+        PlayerTextColorDialog(
+            label = if (isTitle) "título" else "artista",
+            sampleText = if (isTitle) song.title else "${song.artist} · ${song.album}",
+            argb = if (isTitle) titleArgb else artistArgb,
+            hasOverride = prefs.componentOverrideArgb(target, "text") != null,
+            onChange = { onPrefsChange(prefs.withComponentOverride(target, "text", it)) },
+            onReset = { onPrefsChange(prefs.withComponentOverride(target, "text", null)) },
+            onDismiss = { colorTarget = null },
+        )
     }
     if (showManualLyrics) {
         ManualLyricsDialog(song = song, onDismiss = { showManualLyrics = false },

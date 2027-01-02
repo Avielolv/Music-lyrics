@@ -64,7 +64,7 @@ val TOKEN_ROLES = listOf(
     "button", "text", "icon", "bar", "border", "gradientStart", "gradientEnd",
 )
 val TOKEN_SCREENS = listOf("Biblioteca", "Reproductor", "Letras", "Ajustes")
-val TOKEN_COMPONENTS = listOf("Tarjetas", "Botones", "Barras", "MiniPlayer", "Controles")
+val TOKEN_COMPONENTS = listOf("Tarjetas", "Botones", "Barras", "MiniPlayer", "Controles", "Titulo", "Artista")
 
 private fun overridesMap(json: String, key: String): Map<String, Int> =
     runCatching {
@@ -158,6 +158,9 @@ object TokenComponent {
     const val BARRAS = "Barras"
     const val MINI_PLAYER = "MiniPlayer"
     const val CONTROLES = "Controles"
+    // Bloque 2: color de título/artista del reproductor (rol "text").
+    const val TITULO = "Titulo"
+    const val ARTISTA = "Artista"
 }
 
 /** Resolución pura de un rol: componente > pantalla > global. */

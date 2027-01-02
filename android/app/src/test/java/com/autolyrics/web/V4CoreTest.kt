@@ -32,6 +32,10 @@ class V4CoreTest {
             customColorArgb = 0x7F6750A4, excludedFolders = setOf("WhatsApp"),
             onlySelectedFolders = true, includedFolders = setOf("Music"),
             lyricsOffsetMs = -250, resumeEnabled = false,
+            playerBlocksJson = serializePlayerBlocks(
+                listOf(PlayerBlock.TITLE, PlayerBlock.COVER, PlayerBlock.LYRICS,
+                    PlayerBlock.CONTROLS),
+            ),
         )
         val back = Prefs().applyProfileJson(src.toProfileJson())!!
         assertEquals(src.eqBandsMb, back.eqBandsMb)
@@ -44,6 +48,12 @@ class V4CoreTest {
         assertEquals(setOf("Music"), back.includedFolders)
         assertEquals(-250, back.lyricsOffsetMs)
         assertTrue(!back.visualizerEnabled && !back.resumeEnabled)
+        assertEquals(src.playerBlocksJson, back.playerBlocksJson)
+        assertEquals(
+            listOf(PlayerBlock.TITLE, PlayerBlock.COVER, PlayerBlock.LYRICS,
+                PlayerBlock.CONTROLS),
+            back.playerBlocks(),
+        )
     }
 
     @Test fun oldProfileDoesNotOverwriteMissingFields() {
@@ -176,5 +186,125 @@ class V4CoreTest {
         val compact = designTokensFrom(Prefs(controlSize = 0))
         assertEquals(60f, compact.component.playControlSize.value, 0.01f)
         assertEquals(40f, compact.component.iconCircleSize.value, 0.01f)
+    }
+
+    @Test fun playerBlocksDefaultAndSerialization() {
+        // Bloque 2: default = reproductor previo; JSON canónico coincide.
+        assertEquals(DEFAULT_PLAYER_BLOCKS, Prefs().playerBlocks())
+        assertEquals(DEFAULT_PLAYER_BLOCKS_JSON, Prefs().playerBlocksJson)
+        assertEquals(
+            DEFAULT_PLAYER_BLOCKS_JSON,
+            serializePlayerBlocks(DEFAULT_PLAYER_BLOCKS),
+        )
+        assertEquals(DEFAULT_PLAYER_BLOCKS, parsePlayerBlocks(DEFAULT_PLAYER_BLOCKS_JSON))
+        // Round-trip de una composición reordenada con letras.
+        val custom = listOf(
+            PlayerBlock.LYRICS, PlayerBlock.TITLE, PlayerBlock.ARTIST,
+            PlayerBlock.SEEKBAR, PlayerBlock.CONTROLS,
+        )
+        assertEquals(custom, parsePlayerBlocks(serializePlayerBlocks(custom)))
+        // Array vacío válido; inválido -> null y Prefs cae al default.
+        assertEquals(emptyList<PlayerBlock>(), parsePlayerBlocks("[]"))
+        assertEquals(null, parsePlayerBlocks("no json"))
+        assertEquals(null, parsePlayerBlocks("{\"cover\":1}"))
+        assertEquals(DEFAULT_PLAYER_BLOCKS, Prefs(playerBlocksJson = "basura").playerBlocks())
+        // Ids desconocidos fuera y duplicados deduplicados en orden.
+        assertEquals(
+            listOf(PlayerBlock.COVER, PlayerBlock.TITLE),
+            parsePlayerBlocks("[\"cover\",\"inventado\",\"title\",\"cover\"]"),
+        )
+    }
+
+    @Test fun playerBlocksAddRemoveMove() {
+        var blocks = DEFAULT_PLAYER_BLOCKS
+        // Letras no viene por defecto: se añade donde se toca el +.
+        assertTrue(PlayerBlock.LYRICS in availablePlayerBlocks(blocks))
+        blocks = addPlayerBlock(blocks, PlayerBlock.LYRICS, 1)
+        assertEquals(PlayerBlock.LYRICS, blocks[1])
+        // Añadir uno ya presente no duplica; índice se recorta.
+        assertEquals(blocks, addPlayerBlock(blocks, PlayerBlock.LYRICS, 0))
+        assertEquals(
+            PlayerBlock.LYRICS,
+            addPlayerBlock(DEFAULT_PLAYER_BLOCKS, PlayerBlock.LYRICS, 99).last(),
+        )
+        // Quitar y reordenar con topes en los extremos.
+        blocks = removePlayerBlock(blocks, PlayerBlock.COVER)
+        assertTrue(PlayerBlock.COVER !in blocks)
+        val moved = movePlayerBlock(blocks, PlayerBlock.CONTROLS, -1)
+        assertEquals(
+            blocks.indexOf(PlayerBlock.CONTROLS) - 1,
+            moved.indexOf(PlayerBlock.CONTROLS),
+        )
+        assertEquals(blocks, movePlayerBlock(blocks, blocks.first(), -1))
+        assertEquals(blocks, movePlayerBlock(blocks, blocks.last(), 1))
+        assertEquals(blocks, movePlayerBlock(blocks, PlayerBlock.COVER, 1))
+        // Reset a diseño por defecto.
+        assertEquals(
+            DEFAULT_PLAYER_BLOCKS,
+            Prefs().withPlayerBlocks(blocks)
+                .withPlayerBlocks(DEFAULT_PLAYER_BLOCKS).playerBlocks(),
+        )
+    }
+
+    @Test fun profileWithoutPlayerBlocksKeepsComposition() {
+        // Perfil v4 anterior al Bloque 2 (sin el campo): no pisa la
+        // composición actual ni los demás campos.
+        val custom = listOf(PlayerBlock.TITLE, PlayerBlock.CONTROLS)
+        val cur = Prefs(crossfadeSec = 9).withPlayerBlocks(custom)
+        val back = cur.applyProfileJson(
+            "{\"app\":\"Music-lyrics\",\"version\":4,\"schema\":4,\"themeMode\":\"DARK\"}"
+        )!!
+        assertEquals(custom, back.playerBlocks())
+        assertEquals(9, back.crossfadeSec)
+        // Con el campo inválido conserva; con válido canonicaliza.
+        val invalid = cur.applyProfileJson(
+            "{\"app\":\"Music-lyrics\",\"schema\":4,\"playerBlocksJson\":\"basura\"}"
+        )!!
+        assertEquals(custom, invalid.playerBlocks())
+        val imported = Prefs().applyProfileJson(
+            "{\"app\":\"Music-lyrics\",\"schema\":4," +
+                "\"playerBlocksJson\":\"[\\\"lyrics\\\",\\\"cover\\\",\\\"lyrics\\\"]\"}"
+        )!!
+        assertEquals(
+            listOf(PlayerBlock.LYRICS, PlayerBlock.COVER), imported.playerBlocks(),
+        )
+        // Sección Diseño del reproductor también captura/aplica bloques.
+        val sectionJson = SectionProfileCodec.captureValues(
+            ProfileSection.PLAYER_DESIGN, cur,
+        )
+        val sectionBack = SectionProfileCodec.applyValues(
+            ProfileSection.PLAYER_DESIGN, sectionJson, Prefs(),
+        ).prefs
+        assertEquals(custom, sectionBack.playerBlocks())
+    }
+
+    @Test fun titleArtistColorOverridesAreIndependent() {
+        // Círculos arcoíris: título y artista guardan override de
+        // componente (rol text) sin tocarse ni teñir otras pantallas.
+        var prefs = Prefs(themeText = 0xFF000010.toInt())
+        prefs = prefs.withComponentOverride(
+            TokenComponent.TITULO, "text", 0xFF0000AA.toInt(),
+        )
+        prefs = prefs.withComponentOverride(
+            TokenComponent.ARTISTA, "text", 0x800000BB.toInt(),
+        )
+        assertEquals(0xFF0000AA.toInt(), designTokensFrom(
+            prefs, TokenScreen.REPRODUCTOR, TokenComponent.TITULO,
+        ).semantic.text.toArgb())
+        assertEquals(0x800000BB.toInt(), designTokensFrom(
+            prefs, TokenScreen.REPRODUCTOR, TokenComponent.ARTISTA,
+        ).semantic.text.toArgb())
+        assertEquals(0xFF000010.toInt(), designTokensFrom(
+            prefs, TokenScreen.BIBLIOTECA,
+        ).semantic.text.toArgb())
+        // Viajan en el perfil global y el reset vuelve al heredado.
+        val back = Prefs().applyProfileJson(prefs.toProfileJson())!!
+        assertEquals(prefs.componentOverridesJson, back.componentOverridesJson)
+        val reset = prefs
+            .withComponentOverride(TokenComponent.TITULO, "text", null)
+            .withComponentOverride(TokenComponent.ARTISTA, "text", null)
+        assertEquals(0xFF000010.toInt(), designTokensFrom(
+            reset, TokenScreen.REPRODUCTOR, TokenComponent.TITULO,
+        ).semantic.text.toArgb())
     }
 }

@@ -154,8 +154,13 @@ private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRan
 
 /** Editor RGB + HEX de un rol de color del tema. */
 @Composable
-private fun ColorRoleEditor(label: String, argb: Int, onChange: (Int) -> Unit) {
-    var expanded by remember(label) { mutableStateOf(false) }
+fun ColorRoleEditor(
+    label: String,
+    argb: Int,
+    onChange: (Int) -> Unit,
+    startExpanded: Boolean = false,
+) {
+    var expanded by remember(label) { mutableStateOf(startExpanded) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(argb))
