@@ -53,6 +53,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -134,4 +137,4 @@ tasks.named("preBuild") { dependsOn(fetchFfmpeg) }
 
 // V4: el workflow solo corre assembleDebug; enganchar las unitarias a
 // esa tarea hace que CI las ejecute sin modificar el workflow.
-// tasks.named("assembleDebug") { dependsOn("testDebugUnitTest") } // bisect run74
+tasks.named("assembleDebug") { dependsOn("testDebugUnitTest") }
