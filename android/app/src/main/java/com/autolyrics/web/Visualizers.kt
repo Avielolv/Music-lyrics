@@ -193,13 +193,13 @@ fun VisualizerGalleryView(
     val tick = remember { mutableIntStateOf(0) }
     val textMeasurer = rememberTextMeasurer()
 
-    val scheme = MaterialTheme.colorScheme
-    val colors = remember(cfg, scheme) {
+    val tokens = LocalDesignTokens.current
+    val colors = remember(cfg, tokens) {
         VizColors(
-            accent = cfg.accentArgb?.let { Color(it) } ?: scheme.primary,
-            secondary = cfg.secondaryArgb?.let { Color(it) } ?: scheme.tertiary,
-            track = scheme.surfaceVariant,
-            onSurface = scheme.onSurface,
+            accent = cfg.accentArgb?.let { Color(it) } ?: tokens.semantic.accent,
+            secondary = cfg.secondaryArgb?.let { Color(it) } ?: tokens.semantic.secondary,
+            track = tokens.semantic.card,
+            onSurface = tokens.semantic.text,
         )
     }
 

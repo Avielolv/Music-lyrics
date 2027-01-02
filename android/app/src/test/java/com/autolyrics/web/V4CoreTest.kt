@@ -103,4 +103,78 @@ class V4CoreTest {
         assertEquals(12000L, windowMs(6, 2f))
         assertEquals(3000L, windowMs(6, 0.5f))
     }
+
+    @Test fun screenOverridesAreIsolatedPerScreen() {
+        // Bloque 1: el override de Reproductor no tiñe Biblioteca,
+        // Letras ni Ajustes; cada pantalla resuelve el suyo.
+        var prefs = Prefs(themeAccent = 0xFF000001.toInt(), themeText = 0xFF000010.toInt())
+        prefs = prefs.withScreenOverride(TokenScreen.REPRODUCTOR, "accent", 0xFF000002.toInt())
+        prefs = prefs.withScreenOverride(TokenScreen.LETRAS, "text", 0xFF000020.toInt())
+        assertEquals(0xFF000002.toInt(),
+            designTokensFrom(prefs, TokenScreen.REPRODUCTOR).semantic.accent.toArgb())
+        assertEquals(0xFF000001.toInt(),
+            designTokensFrom(prefs, TokenScreen.BIBLIOTECA).semantic.accent.toArgb())
+        assertEquals(0xFF000001.toInt(),
+            designTokensFrom(prefs, TokenScreen.AJUSTES).semantic.accent.toArgb())
+        assertEquals(0xFF000020.toInt(),
+            designTokensFrom(prefs, TokenScreen.LETRAS).semantic.text.toArgb())
+        assertEquals(0xFF000010.toInt(),
+            designTokensFrom(prefs, TokenScreen.REPRODUCTOR).semantic.text.toArgb())
+        // Reset de pantalla vuelve al global sin tocar las demás.
+        val reset = prefs.resetScreenOverrides(TokenScreen.REPRODUCTOR)
+        assertEquals(0xFF000001.toInt(),
+            designTokensFrom(reset, TokenScreen.REPRODUCTOR).semantic.accent.toArgb())
+        assertEquals(0xFF000020.toInt(),
+            designTokensFrom(reset, TokenScreen.LETRAS).semantic.text.toArgb())
+    }
+
+    @Test fun componentOverridesWinOnEveryScreen() {
+        // Controles/Barras/Tarjetas/Botones/MiniPlayer ganan a su pantalla.
+        val cases = listOf(
+            TokenScreen.REPRODUCTOR to TokenComponent.CONTROLES,
+            TokenScreen.REPRODUCTOR to TokenComponent.BARRAS,
+            TokenScreen.BIBLIOTECA to TokenComponent.TARJETAS,
+            TokenScreen.BIBLIOTECA to TokenComponent.MINI_PLAYER,
+            TokenScreen.AJUSTES to TokenComponent.BOTONES,
+        )
+        cases.forEach { (screen, component) ->
+            var prefs = Prefs(themeAccent = 0xFF000001.toInt())
+            prefs = prefs.withScreenOverride(screen, "accent", 0xFF000002.toInt())
+            prefs = prefs.withComponentOverride(component, "accent", 0xFF000003.toInt())
+            assertEquals("$screen/$component", 0xFF000003.toInt(),
+                designTokensFrom(prefs, screen, component).semantic.accent.toArgb())
+            assertEquals("$screen sin componente", 0xFF000002.toInt(),
+                designTokensFrom(prefs, screen).semantic.accent.toArgb())
+        }
+    }
+
+    @Test fun resolveRoleAndReadableOn() {
+        assertEquals(1, resolveRoleArgb(1, null, null))
+        assertEquals(2, resolveRoleArgb(1, 2, null))
+        assertEquals(3, resolveRoleArgb(1, 2, 3))
+        assertEquals(0xFF000000.toInt(), readableOnArgb(0xFFFFFFFF.toInt()))
+        assertEquals(0xFFFFFFFF.toInt(), readableOnArgb(0xFF000000.toInt()))
+        // Lima de la referencia (Midnight Hi-Fi): texto negro legible.
+        assertEquals(0xFF000000.toInt(), readableOnArgb(0xFFD4F542.toInt()))
+        assertEquals(0xFFFFFFFF.toInt(), readableOnArgb(0xFF120826.toInt()))
+    }
+
+    @Test fun derivedComponentTokens() {
+        val tokens = designTokensFrom(
+            Prefs(controlSize = 2, progressStyle = 2, surfaceAlpha = 0.8f,
+                themePrimary = 0xFFD4F542.toInt(), themeText = 0xFFF2F5F7.toInt(),
+                themeCard = 0xFF1C2026.toInt(), themeAccent = 0xFFD4F542.toInt()),
+            TokenScreen.REPRODUCTOR, TokenComponent.CONTROLES,
+        )
+        assertEquals(92f, tokens.component.playControlSize.value, 0.01f)
+        assertEquals(52f, tokens.component.iconCircleSize.value, 0.01f)
+        assertEquals(3f, tokens.component.progressHeight.value, 0.01f)
+        assertEquals(0.62f, tokens.mutedText.alpha, 0.01f)
+        assertEquals(0.8f, tokens.glassCard.alpha, 0.01f)
+        assertEquals(0.5f, tokens.accentRing.alpha, 0.01f)
+        assertEquals(0xFF000000.toInt(), tokens.onPrimary.toArgb())
+        val compact = designTokensFrom(Prefs(controlSize = 0))
+        assertEquals(60f, compact.component.playControlSize.value, 0.01f)
+        assertEquals(40f, compact.component.iconCircleSize.value, 0.01f)
+    }
 }

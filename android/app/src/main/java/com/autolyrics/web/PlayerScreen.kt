@@ -107,6 +107,14 @@ fun PlayerScreen(
     onSleepTimer: (Int) -> Unit = {},
 ) {
     val designSpec = remember(prefs) { specForId(prefs.playerDesignId, prefs) }
+    // V4 Bloque 1: tokens con herencia Global->Reproductor->Componente.
+    val tokens = LocalDesignTokens.current
+    val controlTokens = remember(prefs) {
+        designTokensFrom(prefs, TokenScreen.REPRODUCTOR, TokenComponent.CONTROLES)
+    }
+    val barTokens = remember(prefs) {
+        designTokensFrom(prefs, TokenScreen.REPRODUCTOR, TokenComponent.BARRAS)
+    }
     var showLyrics by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
@@ -145,6 +153,11 @@ fun PlayerScreen(
         containerColor = Color.Transparent,
         topBar = {
             if (controlsVisible || !showLyrics) TopAppBar(
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = tokens.semantic.surface.copy(alpha = tokens.surfaceAlpha),
+                    titleContentColor = tokens.semantic.text,
+                    navigationIconContentColor = tokens.semantic.icon,
+                ),
                 title = { Text("Reproduciendo", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -154,19 +167,18 @@ fun PlayerScreen(
             )
         },
     ) { padding ->
-        val scheme = MaterialTheme.colorScheme
         Box(
             modifier = Modifier.fillMaxSize()
                 .then(
                     when (prefs.backgroundStyle) {
-                        1 -> Modifier.background(scheme.background)
+                        1 -> Modifier.background(tokens.semantic.background)
                         2 -> Modifier.background(Color.Black)
                         else -> Modifier.background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(prefs.gradientStart),
-                                    Color(prefs.gradientEnd),
-                                    scheme.background,
+                                    tokens.semantic.gradientStart,
+                                    tokens.semantic.gradientEnd,
+                                    tokens.semantic.background,
                                 ),
                             ),
                         )
@@ -201,7 +213,7 @@ fun PlayerScreen(
                 if (bgBitmap != null) {
                     Image(bgBitmap.asImageBitmap(), contentDescription = null,
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = prefs.bgDarken.coerceIn(0f, 0.9f))))
+                    Box(Modifier.fillMaxSize().background(tokens.semantic.background.copy(alpha = prefs.bgDarken.coerceIn(0f, 0.9f))))
                 }
             }
             if (prefs.backgroundStyle == 3) {
@@ -210,7 +222,7 @@ fun PlayerScreen(
                     song,
                     Modifier.fillMaxSize().blur(prefs.bgBlurDp.coerceIn(0, 80).dp),
                 )
-                Box(Modifier.fillMaxSize().background(scheme.background.copy(alpha = prefs.bgDarken.coerceIn(0f, 0.9f))))
+                Box(Modifier.fillMaxSize().background(tokens.semantic.background.copy(alpha = prefs.bgDarken.coerceIn(0f, 0.9f))))
             }
         Column(
             modifier = Modifier.padding(padding).fillMaxSize()
@@ -230,6 +242,7 @@ fun PlayerScreen(
                     if (lyricsMode) {
                       Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {
+                        ProvideScreenTokens(prefs, TokenScreen.LETRAS) {
                         LyricsStage2View(
                             song = song,
                             lyrics = lyrics,
@@ -255,6 +268,7 @@ fun PlayerScreen(
                             onPlayPause = onPlayPause,
                             onToggleControls = { controlsVisible = !controlsVisible },
                         )
+                        }
                         }
                         if (controlsVisible) TextButton(onClick = { showManualLyrics = true },
                             modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -283,7 +297,9 @@ fun PlayerScreen(
                                     elevation = designSpec.coverElevationDp,
                                     shape = designSpec.coverShape(),
                                 )
-                                .clip(designSpec.coverShape()),
+                                .clip(designSpec.coverShape())
+                                // Referencia: portada glass con anillo de acento.
+                                .border(1.dp, tokens.accentRing, designSpec.coverShape()),
                             round = designSpec.coverShapeKind == CoverShapeKind.CIRCLE || prefs.roundCover,
                         )
                     }
@@ -298,6 +314,7 @@ fun PlayerScreen(
                     fontSize = designSpec.titleSizeSp.sp,
                 ),
                 fontWeight = FontWeight(designSpec.titleWeight),
+                color = tokens.semantic.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = designSpec.titleAlign,
@@ -306,7 +323,7 @@ fun PlayerScreen(
             Text(
                 "${song.artist} · ${song.album}",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tokens.mutedText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -327,11 +344,11 @@ fun PlayerScreen(
                 Text(
                     text,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = tokens.semantic.accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(RoundedCornerShape(50))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(50))
+                        .border(1.dp, tokens.accentRing, RoundedCornerShape(50))
                         .clickable { showFidelity = true }
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                 )
@@ -360,18 +377,25 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxWidth()
                     .then(if (prefs.progressStyle == 2) Modifier.height(20.dp) else Modifier),
                 colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = if (prefs.progressStyle == 1) scheme.tertiary else scheme.primary,
-                    activeTrackColor = if (prefs.progressStyle == 1) scheme.tertiary else scheme.primary,
+                    thumbColor = barTokens.semantic.accent,
+                    activeTrackColor = if (prefs.progressStyle == 1) {
+                        barTokens.semantic.accent
+                    } else {
+                        barTokens.semantic.bar
+                    },
+                    inactiveTrackColor = barTokens.semantic.border.copy(alpha = 0.45f),
                 ),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDuration(positionMs), style = MaterialTheme.typography.bodySmall)
-                Text(formatDuration(durationMs), style = MaterialTheme.typography.bodySmall)
+                Text(formatDuration(positionMs), style = MaterialTheme.typography.bodySmall,
+                    color = barTokens.mutedText)
+                Text(formatDuration(durationMs), style = MaterialTheme.typography.bodySmall,
+                    color = barTokens.mutedText)
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = prefs.controlSpacing.coerceIn(0, 32).dp),
+                    .padding(horizontal = controlTokens.component.controlSpacing),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -379,14 +403,15 @@ fun PlayerScreen(
                     Icon(
                         Icons.Filled.Shuffle,
                         contentDescription = "Aleatorio",
-                        tint = if (shuffle) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (shuffle) controlTokens.semantic.accent
+                        else controlTokens.mutedText,
                     )
                 }
                 IconButton(
                     onClick = onPrevious,
-                    modifier = Modifier.size(when (prefs.controlSize) { 0 -> 44.dp; 2 -> 68.dp; else -> 56.dp }).clip(CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    modifier = Modifier.size(controlTokens.component.controlSize).clip(CircleShape)
+                        .background(controlTokens.glassCard.copy(alpha = 0.35f), CircleShape)
+                        .border(1.dp, controlTokens.accentRing, CircleShape),
                 ) {
                     Icon(
                         Icons.Filled.SkipPrevious,
@@ -395,15 +420,16 @@ fun PlayerScreen(
                     )
                 }
                 Box(
-                    modifier = Modifier.size(when (prefs.controlSize) { 0 -> 60.dp; 2 -> 92.dp; else -> 76.dp }).clip(CircleShape)
+                    modifier = Modifier.size(controlTokens.component.playControlSize).clip(CircleShape)
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.tertiary,
+                                    controlTokens.semantic.primary,
+                                    controlTokens.semantic.accent,
                                 ),
                             ),
                         )
+                        .border(1.dp, controlTokens.accentRing, CircleShape)
                         .clickable { onPlayPause() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -411,13 +437,14 @@ fun PlayerScreen(
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pausar" else "Reproducir",
                         modifier = Modifier.size(42.dp),
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = controlTokens.onPrimary,
                     )
                 }
                 IconButton(
                     onClick = onNext,
-                    modifier = Modifier.size(when (prefs.controlSize) { 0 -> 44.dp; 2 -> 68.dp; else -> 56.dp }).clip(CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    modifier = Modifier.size(controlTokens.component.controlSize).clip(CircleShape)
+                        .background(controlTokens.glassCard.copy(alpha = 0.35f), CircleShape)
+                        .border(1.dp, controlTokens.accentRing, CircleShape),
                 ) {
                     Icon(
                         Icons.Filled.SkipNext,
@@ -431,9 +458,9 @@ fun PlayerScreen(
                         else Icons.Filled.Repeat,
                         contentDescription = "Repetir",
                         tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
-                            MaterialTheme.colorScheme.primary
+                            controlTokens.semantic.accent
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            controlTokens.mutedText
                         },
                     )
                 }
@@ -554,7 +581,7 @@ private fun ManualLyricsDialog(
                         Text("${c.title} — ${c.artist}", style = MaterialTheme.typography.bodyMedium)
                         Text("${c.album} · ${formatDuration(c.durationSec * 1000L)} · $kind",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            color = LocalDesignTokens.current.mutedText)
                     }
                 }
                 Text("O pega tu propia letra (con marcas [mm:ss] si es sincronizada)",
@@ -588,7 +615,7 @@ private fun ManualLyricsDialog(
                 }
                 msg?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary)
+                        color = LocalDesignTokens.current.semantic.accent)
                 }
             }
         },
@@ -617,7 +644,7 @@ fun AdvancedDialog(
                     "Sin pausa entre canciones (gapless): activado por " +
                         "ExoPlayer al reproducir la cola.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.mutedText,
                 )
                 Text(
                     "Crossfade con solape real: ${prefs.crossfadeSec} s",
@@ -702,7 +729,7 @@ fun AdvancedDialog(
                         Text(
                             "Restaura cola y posición al abrir la app",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.mutedText,
                         )
                     }
                     Switch(
@@ -862,7 +889,7 @@ fun SettingsDialog(
                         Text(
                             "Usa los colores de tu fondo de pantalla",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.mutedText,
                         )
                     }
                     Switch(
@@ -924,7 +951,7 @@ fun SettingsDialog(
                         Text(
                             "Muestra solo el último nombre de la carpeta",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.mutedText,
                         )
                     }
                     Switch(
@@ -1126,7 +1153,7 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
                 profileMsg?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary)
+                        color = LocalDesignTokens.current.semantic.accent)
                 }
 
                 } // fin Perfiles
@@ -1205,7 +1232,7 @@ fun FolderSelectionDialog(
                         Text(
                             "Si está apagado, se usa todo excepto las carpetas apartadas",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.mutedText,
                         )
                     }
                     Switch(
@@ -1229,7 +1256,7 @@ fun FolderSelectionDialog(
                                 "${list.size} canciones" +
                                     if (used) "" else " · apartada",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tokens.mutedText,
                             )
                         }
                         Switch(
@@ -1290,14 +1317,21 @@ private fun dspSlider(
     format: (Int) -> String,
     onChange: (Int) -> Unit,
 ) {
+    val tokens = LocalDesignTokens.current
     Text(
         "$label: ${format(value)}",
         style = MaterialTheme.typography.titleSmall,
+        color = tokens.semantic.text,
     )
     Slider(
         value = value.toFloat(),
         onValueChange = { onChange(it.toInt()) },
         valueRange = range,
+        colors = androidx.compose.material3.SliderDefaults.colors(
+            thumbColor = tokens.semantic.accent,
+            activeTrackColor = tokens.semantic.bar,
+            inactiveTrackColor = tokens.semantic.border.copy(alpha = 0.45f),
+        ),
     )
 }
 
@@ -1316,6 +1350,9 @@ fun EqualizerDialog(
         onChange(new)
         AudioFx.apply(new)
     }
+    // EQ: herencia Global->Reproductor->Barras para sliders y barras.
+    ProvideScreenTokens(prefs, TokenScreen.REPRODUCTOR, TokenComponent.BARRAS) {
+    val eqTokens = LocalDesignTokens.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ecualizador y mejoras de audio") },
@@ -1358,7 +1395,7 @@ fun EqualizerDialog(
                         "Apagado: se usan los efectos del sistema Android."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.mutedText,
                 )
                 // Etapa 1: diagnóstico de cortes con números y reporte.
                 TextButton(onClick = { showDiagnostics = true }) {
@@ -1394,7 +1431,7 @@ fun EqualizerDialog(
                     "Cada salida guarda su EQ y DSP. Al conectar audífonos, " +
                         "Bluetooth o DAC USB se carga su perfil solo.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.mutedText,
                 )
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1528,7 +1565,7 @@ fun EqualizerDialog(
                             Text(
                                 "Paso bajo FIR de 63 coeficientes; suaviza el extremo agudo sin torcer la fase",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tokens.mutedText,
                             )
                         }
                         Switch(
@@ -1577,7 +1614,7 @@ fun EqualizerDialog(
                                 "propio para filtros reales."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = tokens.mutedText,
                     )
                     val points = parseParametric(prefs.parametricBands)
                     points.forEachIndexed { index, point ->
@@ -1683,6 +1720,11 @@ fun EqualizerDialog(
                             )
                         },
                         valueRange = band.minMb.toFloat()..band.maxMb.toFloat(),
+                        colors = androidx.compose.material3.SliderDefaults.colors(
+                            thumbColor = eqTokens.semantic.accent,
+                            activeTrackColor = eqTokens.semantic.bar,
+                            inactiveTrackColor = eqTokens.semantic.border.copy(alpha = 0.45f),
+                        ),
                     )
                 }
                 Text(
@@ -1695,6 +1737,11 @@ fun EqualizerDialog(
                         update(prefs.copy(eqEnabled = true, bassBoost = it.toInt()))
                     },
                     valueRange = 0f..1000f,
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = eqTokens.semantic.accent,
+                        activeTrackColor = eqTokens.semantic.bar,
+                        inactiveTrackColor = eqTokens.semantic.border.copy(alpha = 0.45f),
+                    ),
                 )
                 Text(
                     "Espacial (virtualizer${if (prefs.dspEnabled) " → ancho DSP" else ""}): ${prefs.virtualizer / 10}%",
@@ -1706,6 +1753,11 @@ fun EqualizerDialog(
                         update(prefs.copy(eqEnabled = true, virtualizer = it.toInt()))
                     },
                     valueRange = 0f..1000f,
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = eqTokens.semantic.accent,
+                        activeTrackColor = eqTokens.semantic.bar,
+                        inactiveTrackColor = eqTokens.semantic.border.copy(alpha = 0.45f),
+                    ),
                 )
                 Text(
                     "Preamp / volumen extra: ${if (prefs.loudnessMb > 0) "+" else ""}" +
@@ -1718,17 +1770,23 @@ fun EqualizerDialog(
                         update(prefs.copy(eqEnabled = true, loudnessMb = it.toInt()))
                     },
                     valueRange = -1000f..1500f,
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = eqTokens.semantic.accent,
+                        activeTrackColor = eqTokens.semantic.bar,
+                        inactiveTrackColor = eqTokens.semantic.border.copy(alpha = 0.45f),
+                    ),
                 )
                 Text(
                     "Efectos del sistema Android sobre la reproducción. " +
                         "Sube el preamp con cuidado para no saturar.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.mutedText,
                 )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
+    }
 }
 
 @Composable
@@ -1762,7 +1820,7 @@ fun FfmpegLicensesDialog(onDismiss: () -> Unit) {
                 Text(
                     FfmpegNative.LICENSE_NOTICE.trim(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.mutedText,
                 )
             }
         },

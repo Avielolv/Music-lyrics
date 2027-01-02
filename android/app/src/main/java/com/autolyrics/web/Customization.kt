@@ -81,15 +81,16 @@ fun categoryVisible(category: String, selected: String, query: String): Boolean 
 
 @Composable
 fun CustomizationPreview(prefs: Prefs) {
-    val scheme = MaterialTheme.colorScheme
+    val tokens = LocalDesignTokens.current
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(tokens.component.cardRadius))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(prefs.gradientStart), Color(prefs.gradientEnd)),
+                    listOf(tokens.semantic.gradientStart, tokens.semantic.gradientEnd),
                 ),
             )
-            .border(1.dp, scheme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .border(1.dp, tokens.semantic.border.copy(alpha = 0.5f),
+                RoundedCornerShape(tokens.component.cardRadius))
             .padding(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -100,20 +101,20 @@ fun CustomizationPreview(prefs: Prefs) {
                     else -> "GLASS / NEÓN"
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = scheme.primary, fontWeight = FontWeight.Bold,
+                color = tokens.semantic.accent, fontWeight = FontWeight.Bold,
             )
             Text("Vista previa en vivo", style = MaterialTheme.typography.titleLarge,
-                color = scheme.onBackground, fontWeight = FontWeight.Bold)
+                color = tokens.semantic.text, fontWeight = FontWeight.Bold)
             Text("Así se verá tu reproductor con estos ajustes.",
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                style = MaterialTheme.typography.bodySmall, color = tokens.mutedText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(scheme.primary, scheme.tertiary))))
+                    .background(Brush.linearGradient(listOf(tokens.semantic.primary, tokens.semantic.accent))))
                 Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp))
-                    .background(scheme.surfaceVariant)) {
+                    .background(tokens.semantic.card)) {
                     Box(Modifier.fillMaxWidth(0.45f).height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)).background(scheme.primary))
+                        .clip(RoundedCornerShape(3.dp)).background(tokens.semantic.bar))
                 }
             }
         }
@@ -158,12 +159,12 @@ private fun ColorRoleEditor(label: String, argb: Int, onChange: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(argb))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)))
+            .border(1.dp, LocalDesignTokens.current.semantic.border, RoundedCornerShape(10.dp)))
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
             Text("#%06X".format(argb and 0xFFFFFF),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = LocalDesignTokens.current.mutedText)
         }
         TextButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "Cerrar" else "Editar")
@@ -232,7 +233,7 @@ fun CustomizationSections(
             "Cada tema aplica roles semánticos reales a toda la app. " +
                 "Custom Studio conserva tus colores y abre la edición por rol en Tema.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalDesignTokens.current.mutedText,
         )
         val tokens = LocalDesignTokens.current
         ReferencePreview(prefs)
@@ -361,7 +362,7 @@ fun CustomizationSections(
             "El color de componente gana sobre el de pantalla, y el de " +
                 "pantalla sobre el global. Restablecer quita solo ese nivel.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalDesignTokens.current.mutedText,
         )
         var ovScreen by remember { mutableStateOf(0) }
         var ovComponent by remember { mutableStateOf(0) }
@@ -404,14 +405,14 @@ fun CustomizationSections(
             Text("Restablecer todo a valores de fábrica")
         }
         themeMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary) }
+            color = LocalDesignTokens.current.semantic.accent) }
     }
 
     if (categoryVisible("Elementos UI", selected, query)) {
         SectionTitle("Elementos UI")
         Text("Cada elemento edita el ajuste real que usa la app.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = LocalDesignTokens.current.mutedText)
         var uiElement by remember { mutableStateOf(0) }
         Chips(listOf("Acento", "Fondo", "Iconos biblioteca", "Etiquetas",
             "Esquinas", "Barra progreso", "Barra inferior"), uiElement) { uiElement = it }
@@ -444,7 +445,7 @@ fun CustomizationSections(
         SectionTitle("Identidad visual")
         Text("Cambia paleta, formas y composición. La C (Glass/Neón) es la elegida.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = LocalDesignTokens.current.mutedText)
         Chips(listOf("A · Editorial", "B · Hi-Fi/Estudio", "C · Glass/Neón"),
             prefs.identity) { onChange(prefs.copy(identity = it)) }
     }
@@ -484,7 +485,7 @@ fun CustomizationSections(
                 Text("Imagen propia a pantalla completa (se elige en el reproductor, " +
                     "fondo «Imagen propia») o portada difuminada.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = LocalDesignTokens.current.mutedText)
                 Chips(listOf("Portada difuminada", "Imagen propia"),
                     if (prefs.backgroundStyle == 4) 1 else 0) {
                     onChange(prefs.copy(backgroundStyle = if (it == 1) 4 else 3)) }
@@ -494,7 +495,7 @@ fun CustomizationSections(
                     .forEach { argb ->
                         Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
                             .background(Color(argb.toInt()))
-                            .border(1.dp, MaterialTheme.colorScheme.outline,
+                            .border(1.dp, LocalDesignTokens.current.semantic.border,
                                 RoundedCornerShape(10.dp))
                             .clickableNoRipple {
                                 onChange(prefs.copy(themeBackground = argb.toInt(),
@@ -607,7 +608,7 @@ fun CustomizationSections(
             }
         }
         fontMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary) }
+            color = LocalDesignTokens.current.semantic.accent) }
     }
 
     if (categoryVisible("Animaciones", selected, query)) {
@@ -617,7 +618,7 @@ fun CustomizationSections(
             { "${(it * 100).toInt()}%" }) { onChange(prefs.copy(animationIntensity = it)) }
         Text("Reducir o desactivar: chips de Animaciones abajo en esta categoría.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = LocalDesignTokens.current.mutedText)
     }
 
     if (categoryVisible("Biblioteca", selected, query)) {

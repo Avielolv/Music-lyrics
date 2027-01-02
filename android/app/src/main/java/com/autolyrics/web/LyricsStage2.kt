@@ -260,6 +260,19 @@ fun LyricsStage2View(
     }
     val effectiveMs = positionMs + offsetMs
     val mode = prefs.lyricsMode
+    // V4 Bloque 1: tokens Global->Letras. Los presets de modo (karaoke,
+    // papel, cine, inmersivo) son defaults legítimos; un override de
+    // pantalla Letras en el Studio manda sobre el preset.
+    val tokens = LocalDesignTokens.current
+    val hasBgOverride = prefs.screenOverrideArgb(TokenScreen.LETRAS, "background") != null ||
+        prefs.screenOverrideArgb(TokenScreen.LETRAS, "gradientStart") != null ||
+        prefs.screenOverrideArgb(TokenScreen.LETRAS, "gradientEnd") != null
+    val hasTextOverride = prefs.screenOverrideArgb(TokenScreen.LETRAS, "text") != null
+    val headerColor = when {
+        hasTextOverride -> tokens.semantic.text.copy(alpha = 0.85f)
+        mode == 2 -> Color(0xFF6750A4)
+        else -> Color.White.copy(alpha = 0.75f)
+    }
 
     // Gestos configurables. Se observan en fase inicial sin consumir, para
     // no pelear con el scroll vertical de la lista.
@@ -330,7 +343,13 @@ fun LyricsStage2View(
         }
     }
 
-    val background = when (mode) {
+    val background = if (hasBgOverride) {
+        Modifier.background(
+            Brush.verticalGradient(
+                listOf(tokens.semantic.gradientStart, tokens.semantic.background),
+            ),
+        )
+    } else when (mode) {
         0 -> Modifier.background(
             Brush.verticalGradient(listOf(Color(0xFF0B1F14), Color(0xFF050A07))),
         )
@@ -375,8 +394,7 @@ fun LyricsStage2View(
                     Text(
                         "${LYRICS_MODES.getOrElse(mode) { "" }} · $sourceLabel",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (mode == 2) Color(0xFF6750A4)
-                        else Color.White.copy(alpha = 0.75f),
+                        color = headerColor,
                         modifier = Modifier.weight(1f),
                     )
                     if (offsetMs != 0) {
@@ -392,7 +410,8 @@ fun LyricsStage2View(
                             "Aa",
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
-                            color = if (mode == 2) Color(0xFF6750A4) else Color.White,
+                            color = if (hasTextOverride) tokens.semantic.text
+                            else if (mode == 2) Color(0xFF6750A4) else Color.White,
                         )
                     }
                 }
@@ -402,7 +421,8 @@ fun LyricsStage2View(
                 when {
                     loading || lyrics == null -> CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center),
-                        color = if (mode == 2) Color(0xFF6750A4) else Color.White,
+                        color = if (hasTextOverride) tokens.semantic.text
+                        else if (mode == 2) Color(0xFF6750A4) else Color.White,
                     )
                     lyrics is LyricsResult.Instrumental -> LyricText(
                         AnnotatedString("Canción instrumental ♪"),
@@ -475,7 +495,7 @@ private fun OffsetButtons(
     onOffsetChange: (Int) -> Unit,
     dark: Boolean,
 ) {
-    val color = if (dark) MaterialTheme.colorScheme.primary else Color.White
+    val color = if (dark) LocalDesignTokens.current.semantic.accent else Color.White
     listOf(-1000 to "−1s", -100 to "−0.1s").forEach { (d, label) ->
         TextButton(onClick = {
             onOffsetChange((offsetMs + d).coerceIn(-10000, 10000))
@@ -635,7 +655,7 @@ private fun SyncedLyrics(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(bottom = 16.dp)
                     .background(
-                        MaterialTheme.colorScheme.primaryContainer,
+                        LocalDesignTokens.current.semantic.accent.copy(alpha = 0.18f),
                         RoundedCornerShape(50),
                     ),
             ) { Text("Volver a sincronía") }
@@ -685,7 +705,7 @@ private fun LyricsSettingsSheet(
                     "Esta canción no trae marcas por palabra en su letra: " +
                         "se sincroniza por línea, sin fingir.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalDesignTokens.current.mutedText,
                 )
             }
 
@@ -761,8 +781,8 @@ private fun LyricsSettingsSheet(
                             .border(
                                 width = if (rgb == currentRgb) 3.dp else 1.dp,
                                 color = if (rgb == currentRgb) {
-                                    MaterialTheme.colorScheme.primary
-                                } else MaterialTheme.colorScheme.outlineVariant,
+                                    LocalDesignTokens.current.semantic.accent
+                                } else LocalDesignTokens.current.semantic.border,
                                 shape = CircleShape,
                             )
                             .clickable {

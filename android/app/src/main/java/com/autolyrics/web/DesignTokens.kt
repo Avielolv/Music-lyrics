@@ -1,10 +1,13 @@
 package com.autolyrics.web
 
 import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -37,6 +40,7 @@ data class ComponentTokens(
     val cardRadius: Dp, val buttonRadius: Dp, val coverRadius: Dp,
     val controlSize: Dp, val controlSpacing: Dp, val progressHeight: Dp,
     val cardPadding: Dp, val screenPadding: Dp,
+    val playControlSize: Dp = 76.dp, val iconCircleSize: Dp = 44.dp,
 )
 
 data class DesignTokens(
@@ -110,7 +114,7 @@ fun designTokensFrom(
     val screenOv = screen?.let { overridesMap(prefs.screenOverridesJson, it) }.orEmpty()
     val compOv = component?.let { overridesMap(prefs.componentOverridesJson, it) }.orEmpty()
     fun role(name: String, global: Int): Color =
-        Color(compOv[name] ?: screenOv[name] ?: global)
+        Color(resolveRoleArgb(global, screenOv[name], compOv[name]))
     val corner = when (prefs.cornerStyle) { 0 -> 0.dp; 2 -> 28.dp; else -> 12.dp }
     val button = when (prefs.buttonShape) { 1 -> 50.dp; 2 -> 4.dp; else -> 20.dp }
     return DesignTokens(
@@ -130,12 +134,69 @@ fun designTokensFrom(
             controlSpacing = prefs.controlSpacing.coerceIn(0, 32).dp,
             progressHeight = when (prefs.progressStyle) { 2 -> 3.dp; 1 -> 6.dp; else -> 5.dp },
             cardPadding = 16.dp, screenPadding = 16.dp,
+            playControlSize = when (prefs.controlSize) { 0 -> 60.dp; 2 -> 92.dp; else -> 76.dp },
+            iconCircleSize = when (prefs.controlSize) { 0 -> 40.dp; 2 -> 52.dp; else -> 44.dp },
         ),
         fontScale = prefs.fontScaleGlobal.coerceIn(0.8f, 1.4f),
         fontWeight = prefs.fontWeightGlobal.coerceIn(300, 800),
         letterSpacingEm = prefs.letterSpacingEm.coerceIn(-0.02f, 0.12f),
         surfaceAlpha = prefs.surfaceAlpha.coerceIn(0.4f, 1f),
         animationSpeed = prefs.animationSpeed.coerceIn(0.25f, 2.5f),
+    )
+}
+
+/** Nombres canónicos de pantalla/componente para la herencia de tokens. */
+object TokenScreen {
+    const val BIBLIOTECA = "Biblioteca"
+    const val REPRODUCTOR = "Reproductor"
+    const val LETRAS = "Letras"
+    const val AJUSTES = "Ajustes"
+}
+object TokenComponent {
+    const val TARJETAS = "Tarjetas"
+    const val BOTONES = "Botones"
+    const val BARRAS = "Barras"
+    const val MINI_PLAYER = "MiniPlayer"
+    const val CONTROLES = "Controles"
+}
+
+/** Resolución pura de un rol: componente > pantalla > global. */
+fun resolveRoleArgb(global: Int, screen: Int?, component: Int?): Int =
+    component ?: screen ?: global
+
+/** ARGB legible (negro/blanco) sobre un fondo, por luminancia relativa. */
+fun readableOnArgb(argb: Int): Int {
+    fun lin(c: Int): Double {
+        val v = c / 255.0
+        return if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    val lum = 0.2126 * lin((argb shr 16) and 0xFF) +
+        0.7152 * lin((argb shr 8) and 0xFF) + 0.0722 * lin(argb and 0xFF)
+    return if (lum > 0.35) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+}
+
+/** Derivados de componente usados por las pantallas reales. */
+val DesignTokens.mutedText: Color get() = semantic.text.copy(alpha = primitive.alphaMuted)
+val DesignTokens.glassCard: Color get() = semantic.card.copy(alpha = surfaceAlpha)
+val DesignTokens.accentRing: Color get() = semantic.accent.copy(alpha = 0.5f)
+val DesignTokens.onPrimary: Color
+    get() = Color(readableOnArgb(semantic.primary.toArgb()))
+
+/**
+ * Provee tokens con herencia Global -> Pantalla -> Componente a una
+ * pantalla real. Las pantallas leen LocalDesignTokens; los overrides
+ * JSON del Studio (screenOverridesJson/componentOverridesJson) mandan.
+ */
+@Composable
+fun ProvideScreenTokens(
+    prefs: Prefs,
+    screen: String,
+    component: String? = null,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalDesignTokens provides designTokensFrom(prefs, screen, component),
+        content = content,
     )
 }
 

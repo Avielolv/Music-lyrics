@@ -20,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -702,13 +704,13 @@ fun AdvancedEqEffectDescription(
         Text(
             info.description,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalDesignTokens.current.mutedText,
         )
         if (info.tip.isNotEmpty()) {
             Text(
                 "Consejo: ${info.tip}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = LocalDesignTokens.current.mutedText,
             )
         }
     }
@@ -743,9 +745,20 @@ private fun AdvancedEqBandBars(preset: AdvancedEqPreset) {
                         .clip(RoundedCornerShape(2.dp))
                         .background(
                             if (mb >= 0) {
-                                MaterialTheme.colorScheme.primary
+                                // Referencia EQ: barras en acento; negativo = error.
+                                Brush.verticalGradient(
+                                    listOf(
+                                        LocalDesignTokens.current.semantic.accent,
+                                        LocalDesignTokens.current.semantic.primary,
+                                    ),
+                                )
                             } else {
-                                MaterialTheme.colorScheme.error
+                                Brush.verticalGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.error,
+                                        MaterialTheme.colorScheme.error,
+                                    ),
+                                )
                             },
                         ),
                 )
@@ -769,11 +782,12 @@ private fun AdvancedEqPresetCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
+                LocalDesignTokens.current.semantic.accent.copy(alpha = 0.22f)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant
+                LocalDesignTokens.current.glassCard
             },
         ),
+        shape = RoundedCornerShape(LocalDesignTokens.current.component.cardRadius),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -793,14 +807,14 @@ private fun AdvancedEqPresetCard(
                 Text(
                     if (preset.isFactory) "De fábrica" else "Mío",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalDesignTokens.current.mutedText,
                 )
             }
             if (preset.description.isNotEmpty()) {
                 Text(
                     preset.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalDesignTokens.current.mutedText,
                 )
             }
             Row(
@@ -811,7 +825,7 @@ private fun AdvancedEqPresetCard(
                 Text(
                     preset.bandsMb.joinToString(" · ") { advancedEqFormatDb(it) },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalDesignTokens.current.mutedText,
                 )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -847,6 +861,11 @@ private fun AdvancedEqSlider(
         value = value.toFloat(),
         onValueChange = { onChange(it.toInt()) },
         valueRange = range,
+        colors = SliderDefaults.colors(
+            thumbColor = LocalDesignTokens.current.semantic.accent,
+            activeTrackColor = LocalDesignTokens.current.semantic.bar,
+            inactiveTrackColor = LocalDesignTokens.current.semantic.border.copy(alpha = 0.45f),
+        ),
     )
 }
 
@@ -900,7 +919,7 @@ private fun AdvancedEqPresetEditor(
                 "guardar. Los puntos paramétricos (frecuencia, ganancia " +
                 "y Q) se ajustan en la sección paramétrica del diálogo.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalDesignTokens.current.mutedText,
         )
         AdvancedEqSwitchRow(
             "Escuchar cambios al editar",
@@ -1108,7 +1127,7 @@ fun AdvancedEqPresetGallery(
                         "Ningún preset propio coincide con la búsqueda."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalDesignTokens.current.mutedText,
                 )
             }
             visibleUser.forEach { preset ->
@@ -1135,7 +1154,7 @@ fun AdvancedEqPresetGallery(
                 Text(
                     "Ningún preset de fábrica coincide con la búsqueda.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalDesignTokens.current.mutedText,
                 )
             }
             visibleFactory.forEach { preset ->

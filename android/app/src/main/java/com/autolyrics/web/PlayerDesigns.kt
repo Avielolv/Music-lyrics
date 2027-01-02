@@ -137,7 +137,7 @@ enum class DesignFontKind { DEFAULT, SERIF, MONO, CURSIVE }
 
 /**
  * Paleta propia del diseño en ARGB. Si [PlayerDesignSpec.useMaterialYouPalette]
- * es true, PlayerScreen debe ignorarla y usar MaterialTheme.colorScheme
+ * es true, PlayerScreen debe ignorarla y usar los Design Tokens
  * (color dinámico del sistema); la paleta queda solo como respaldo para la
  * miniatura cuando no hay esquema dinámico disponible.
  */
@@ -253,10 +253,10 @@ data class PlayerDesignSpec(
      */
     @Composable
     fun backgroundBrush(): Brush {
-        val scheme = MaterialTheme.colorScheme
+        val tokens = LocalDesignTokens.current
         return when {
             useMaterialYouPalette -> Brush.verticalGradient(
-                listOf(scheme.primaryContainer, scheme.background),
+                listOf(tokens.semantic.gradientStart, tokens.semantic.background),
             )
             backgroundKind == PlayerBackgroundKind.AMOLED_BLACK ->
                 Brush.verticalGradient(listOf(Color.Black, Color.Black))
@@ -726,11 +726,17 @@ fun specFor(design: PlayerDesign, prefs: Prefs = Prefs()): PlayerDesignSpec {
         ) prefs.bgDarken.coerceIn(0f, 0.9f) else base.bgDarken,
         bgBlurDp = if (base.backgroundKind == PlayerBackgroundKind.BLURRED_COVER
         ) prefs.bgBlurDp.coerceIn(0, 80).dp else base.bgBlurDp,
-        palette = if (prefs.useCustomTheme) DesignPalette(
-            primary = prefs.themePrimary, secondary = prefs.themeSecondary,
-            accent = prefs.themeAccent, background = prefs.themeBackground,
-            surface = prefs.themeSurface, onSurface = prefs.themeText,
-        ) else base.palette,
+        // Bloque 1: con tema propio la paleta sale de los tokens
+        // Global->Reproductor (override de pantalla incluido), no de
+        // prefs.theme* sueltos. Sin tema propio manda el preset del diseño.
+        palette = if (prefs.useCustomTheme) {
+            val sem = designTokensFrom(prefs, TokenScreen.REPRODUCTOR).semantic
+            DesignPalette(
+                primary = sem.primary.toArgb(), secondary = sem.secondary.toArgb(),
+                accent = sem.accent.toArgb(), background = sem.background.toArgb(),
+                surface = sem.surface.toArgb(), onSurface = sem.text.toArgb(),
+            )
+        } else base.palette,
         useMaterialYouPalette = base.useMaterialYouPalette && !prefs.useCustomTheme,
     )
 }
@@ -1093,16 +1099,16 @@ fun PlayerDesignPreview(
 ) {
     val spec = remember(design, prefs) { specFor(design, prefs) }
     val palette = spec.palette
-    val scheme = MaterialTheme.colorScheme
-    // Material You: la miniatura usa el esquema dinámico real de la app.
+    val tokens = LocalDesignTokens.current
+    // Material You: la miniatura usa los tokens reales de la app.
     val effectivePalette = if (spec.useMaterialYouPalette) {
         DesignPalette(
-            primary = scheme.primary.toArgb(),
-            secondary = scheme.secondary.toArgb(),
-            accent = scheme.tertiary.toArgb(),
-            background = scheme.background.toArgb(),
-            surface = scheme.surfaceVariant.toArgb(),
-            onSurface = scheme.onBackground.toArgb(),
+            primary = tokens.semantic.primary.toArgb(),
+            secondary = tokens.semantic.secondary.toArgb(),
+            accent = tokens.semantic.accent.toArgb(),
+            background = tokens.semantic.background.toArgb(),
+            surface = tokens.semantic.card.toArgb(),
+            onSurface = tokens.semantic.text.toArgb(),
         )
     } else palette
     val shown = remember(spec, effectivePalette) { spec.copy(palette = effectivePalette) }
@@ -1295,7 +1301,7 @@ fun PlayerDesignGallerySection(
                 "letras y fondo), no solo los colores. Por defecto: " +
                 "Glassmorphism · Neón, la Identidad C.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalDesignTokens.current.mutedText,
         )
         PlayerDesignGallery(selected = selected, prefs = prefs, onSelect = onSelect)
     }

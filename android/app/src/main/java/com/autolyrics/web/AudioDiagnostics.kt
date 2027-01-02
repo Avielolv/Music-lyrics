@@ -174,7 +174,7 @@ fun AudioDiagnosticsDialog(prefs: Prefs, onDismiss: () -> Unit) {
                         "cada prueba (sin efectos / EQ / todo / cambio " +
                         "de canción / Bluetooth / pantalla apagada).",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalDesignTokens.current.mutedText,
                 )
                 Text(report, style = MaterialTheme.typography.bodySmall)
                 Row(

@@ -369,7 +369,7 @@ fun FidelityDialog(song: Song, prefs: Prefs, onDismiss: () -> Unit) {
                             Text(
                                 label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = LocalDesignTokens.current.mutedText,
                             )
                             Text(value, style = MaterialTheme.typography.bodyMedium)
                         }
@@ -385,7 +385,7 @@ fun FidelityDialog(song: Song, prefs: Prefs, onDismiss: () -> Unit) {
                             "APIs de Android. Lo que el sistema no expone " +
                             "se marca como no disponible.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = LocalDesignTokens.current.mutedText,
                     )
                 }
             }

@@ -1128,7 +1128,7 @@ fun SectionProfileManager(
                 "letras, audio, visualizador, gestos y biblioteca. " +
                 "Aplicar un perfil solo cambia su sección.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalDesignTokens.current.mutedText,
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1145,7 +1145,7 @@ fun SectionProfileManager(
         Text(
             section.descriptionEs,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalDesignTokens.current.mutedText,
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1182,7 +1182,7 @@ fun SectionProfileManager(
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalDesignTokens.current.semantic.accent,
             )
         }
 
@@ -1197,14 +1197,14 @@ fun SectionProfileManager(
                 "Todavía no hay perfiles de esta sección. Guarda el " +
                     "ajuste actual o importa un respaldo.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = LocalDesignTokens.current.mutedText,
             )
         }
         sectionProfiles.forEach { profile ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = LocalDesignTokens.current.glassCard
                         .copy(alpha = 0.55f),
                 ),
             ) {
@@ -1221,7 +1221,7 @@ fun SectionProfileManager(
                         "Actualizado: " +
                             dateFormat.format(Date(profile.updatedAtMs)),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = LocalDesignTokens.current.mutedText,
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
