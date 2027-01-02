@@ -3,7 +3,10 @@ package com.autolyrics.web
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class V4CoreTest {
     @Test fun studioThemesAreTenAndApply() {
         assertEquals(10, StudioThemes.size)
