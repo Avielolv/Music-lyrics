@@ -162,15 +162,22 @@ private fun theme(
 
 /** Los 10 temas iniciales del Studio de Diseño V4. */
 val StudioThemes: List<StudioTheme> = listOf(
-    theme("Midnight Hi-Fi", 1, ThemeMode.DARK, 0xFFFFB300.toInt(), 0xFF8D9EAE.toInt(), 0xFFFF5722.toInt(), 0xFF0D0F12.toInt(), 0xFF161A1F.toInt(), 0xFF21272F.toInt(), 0xFFE8EDF2.toInt(), 0xFF45525F.toInt(), 0xFF1A2027.toInt(), 0xFF0D0F12.toInt()),
-    theme("Aurora Neon", 2, ThemeMode.DARK, 0xFF69F0AE.toInt(), 0xFF00BFA5.toInt(), 0xFF00E5FF.toInt(), 0xFF04140F.toInt(), 0xFF0A241B.toInt(), 0xFF123528.toInt(), 0xFFE0FFF2.toInt(), 0xFF1E5B47.toInt(), 0xFF06382A.toInt(), 0xFF04140F.toInt(), alpha = 0.9f),
+    // Ref: editor oscuro con acento lima + paneles flotantes.
+    theme("Midnight Hi-Fi", 1, ThemeMode.DARK, 0xFFD4F542.toInt(), 0xFF9AA3AD.toInt(), 0xFFD4F542.toInt(), 0xFF0B0D0F.toInt(), 0xFF15181C.toInt(), 0xFF1C2026.toInt(), 0xFFF2F5F7.toInt(), 0xFF333A42.toInt(), 0xFF1A2010.toInt(), 0xFF0B0D0F.toInt()),
+    // Ref: Nature (crema/rosa/menta/naranja).
+    theme("Aurora Neon", 2, ThemeMode.DARK, 0xFF7FD1B9.toInt(), 0xFFF2A65A.toInt(), 0xFF5EEAD4.toInt(), 0xFF0C1714.toInt(), 0xFF14231E.toInt(), 0xFF1B2F28.toInt(), 0xFFF3EDE2.toInt(), 0xFF33544A.toInt(), 0xFF123B2E.toInt(), 0xFF0C1714.toInt(), alpha = 0.92f),
     theme("Minimal Studio", 0, ThemeMode.LIGHT, 0xFF37474F.toInt(), 0xFF78909C.toInt(), 0xFF00897B.toInt(), 0xFFFAFAFA.toInt(), 0xFFFFFFFF.toInt(), 0xFFECEFF1.toInt(), 0xFF263238.toInt(), 0xFFB0BEC5.toInt(), 0xFFECEFF1.toInt(), 0xFFFAFAFA.toInt(), corner = 0),
-    theme("Glass Premium", 2, ThemeMode.DARK, 0xFFB388FF.toInt(), 0xFF7C4DFF.toInt(), 0xFF00E5FF.toInt(), 0xFF120826.toInt(), 0xFF1E1238.toInt(), 0xFF28194A.toInt(), 0xFFF5F0FF.toInt(), 0xFF4A3670.toInt(), 0xFF311B92.toInt(), 0xFF120826.toInt(), alpha = 0.78f, corner = 2),
-    theme("Cyberwave", 2, ThemeMode.DARK, 0xFFFF00E5.toInt(), 0xFF7C00FF.toInt(), 0xFF00F0FF.toInt(), 0xFF0B0018.toInt(), 0xFF18002E.toInt(), 0xFF240046.toInt(), 0xFFFFE6FB.toInt(), 0xFF5A189A.toInt(), 0xFF3C096C.toInt(), 0xFF0B0018.toInt(), alpha = 0.9f),
-    theme("AMOLED Pure Black", 1, ThemeMode.AMOLED, 0xFFFFFFFF.toInt(), 0xFF9E9E9E.toInt(), 0xFF00E5FF.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF111111.toInt(), 0xFFFFFFFF.toInt(), 0xFF333333.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt()),
-    theme("Retro Synthwave", 2, ThemeMode.DARK, 0xFFFF6EC7.toInt(), 0xFFFF9E00.toInt(), 0xFF00E5FF.toInt(), 0xFF1A0533.toInt(), 0xFF2A0A4A.toInt(), 0xFF3B1166.toInt(), 0xFFFFF0F8.toInt(), 0xFF7B2D8E.toInt(), 0xFF4A0E4E.toInt(), 0xFF1A0533.toInt()),
+    // Ref: biblioteca/reproductor/EQ oscuros con acento rosa-magenta, glass.
+    theme("Glass Premium", 2, ThemeMode.DARK, 0xFFFF2E88.toInt(), 0xFFB388FF.toInt(), 0xFFFF2E88.toInt(), 0xFF0D0F16.toInt(), 0xFF161A26.toInt(), 0xFF1E2436.toInt(), 0xFFF5F0FF.toInt(), 0xFF3A2A4A.toInt(), 0xFF2A1030.toInt(), 0xFF0D0F16.toInt(), alpha = 0.78f, corner = 2),
+    // Ref: morado/naranja con degradados y knobs grandes.
+    theme("Cyberwave", 2, ThemeMode.DARK, 0xFFB14BF4.toInt(), 0xFF7C00FF.toInt(), 0xFFFF7A1A.toInt(), 0xFF160A2E.toInt(), 0xFF211040.toInt(), 0xFF2B1652.toInt(), 0xFFFFF0F8.toInt(), 0xFF5A2A8E.toInt(), 0xFF4A0E6E.toInt(), 0xFF2E0A3E.toInt(), alpha = 0.92f),
+    // Ref: negro puro con rojo-naranja.
+    theme("AMOLED Pure Black", 1, ThemeMode.AMOLED, 0xFFFF3D00.toInt(), 0xFF9E9E9E.toInt(), 0xFFFF6D00.toInt(), 0xFF000000.toInt(), 0xFF050505.toInt(), 0xFF111111.toInt(), 0xFFFFFFFF.toInt(), 0xFF3A1A12.toInt(), 0xFF1A0500.toInt(), 0xFF000000.toInt()),
+    // Ref: negro/rojo-naranja, iconos multicolor, EQ naranja.
+    theme("Retro Synthwave", 2, ThemeMode.DARK, 0xFFFF1744.toInt(), 0xFFFF9100.toInt(), 0xFFFF6D00.toInt(), 0xFF0A0505.toInt(), 0xFF160A0A.toInt(), 0xFF201010.toInt(), 0xFFFFF3E0.toInt(), 0xFF5E2727.toInt(), 0xFF3E0A0A.toInt(), 0xFF160505.toInt()),
     theme("Cinematic Music", 0, ThemeMode.DARK, 0xFFE8DCC8.toInt(), 0xFFC9A86A.toInt(), 0xFF9C6644.toInt(), 0xFF171310.toInt(), 0xFF221C17.toInt(), 0xFF2E2620.toInt(), 0xFFF3EAD9.toInt(), 0xFF6B5B49.toInt(), 0xFF2E2620.toInt(), 0xFF171310.toInt()),
-    theme("Ocean Deep", 2, ThemeMode.DARK, 0xFF40C4FF.toInt(), 0xFF0277BD.toInt(), 0xFF00E5FF.toInt(), 0xFF00121F.toInt(), 0xFF00263D.toInt(), 0xFF003A5C.toInt(), 0xFFE1F5FE.toInt(), 0xFF01579B.toInt(), 0xFF003A5C.toInt(), 0xFF00121F.toInt(), alpha = 0.92f),
+    // Ref: Themes con fondo degradado azul verdoso estrellado.
+    theme("Ocean Deep", 2, ThemeMode.DARK, 0xFF40C4FF.toInt(), 0xFF0277BD.toInt(), 0xFFFFC400.toInt(), 0xFF04222E.toInt(), 0xFF07303F.toInt(), 0xFF0B3D4F.toInt(), 0xFFE1F5FE.toInt(), 0xFF166B85.toInt(), 0xFF075A73.toInt(), 0xFF03202B.toInt(), alpha = 0.9f),
     // Custom Studio: no pisa colores; activa tema propio para editar roles.
     StudioTheme("Custom Studio") { it.copy(useCustomTheme = true) },
 )

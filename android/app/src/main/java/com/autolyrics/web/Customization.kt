@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -50,12 +51,13 @@ import kotlinx.coroutines.withContext
 // el color. Todo persiste en Prefs y entra al perfil JSON.
 
 val CustomCategories = listOf(
-    "Studio", "Identidad", "Tema", "Fondos", "Reproductor", "Controles",
+    "Studio", "Elementos UI", "Identidad", "Tema", "Fondos", "Reproductor", "Controles",
     "Tipografía", "Animaciones", "Biblioteca", "Letras", "Audio", "Perfiles",
 )
 
 private val CategoryKeywords = mapOf(
     "Studio" to "studio temas galeria midnight aurora minimal glass cyberwave amoled retro cinematic ocean custom",
+    "Elementos UI" to "elementos ui accent background library icons labels dynamic corners seekbar bottombar acento fondo iconos esquinas barra",
     "Identidad" to "identidad editorial hifi estudio glass neon diseño",
     "Tema" to "tema color rgb hex primario secundario acento fondo superficie tarjeta boton texto icono barra borde degradado",
     "Fondos" to "fondo biblioteca reproductor letras imagen portada desenfoque oscurecer transparencia",
@@ -232,6 +234,7 @@ fun CustomizationSections(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val tokens = LocalDesignTokens.current
+        ReferencePreview(prefs)
         StudioThemes.forEach { studio ->
             val preview = studio.apply(prefs)
             Row(
@@ -247,7 +250,7 @@ fun CustomizationSections(
                     Text(studio.name, color = Color(preview.themeText),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(tokens.primitive.spaceXs)) {
-                        listOf(preview.themePrimary, preview.themeSecondary, preview.themeAccent)
+                        listOf(preview.themeBackground, preview.themeCard, preview.themePrimary, preview.themeSecondary, preview.themeAccent)
                             .forEach { argb ->
                                 Box(Modifier.size(tokens.primitive.iconSm).clip(CircleShape)
                                     .background(Color(argb)))
@@ -403,6 +406,39 @@ fun CustomizationSections(
             color = MaterialTheme.colorScheme.primary) }
     }
 
+    if (categoryVisible("Elementos UI", selected, query)) {
+        SectionTitle("Elementos UI")
+        Text("Cada elemento edita el ajuste real que usa la app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var uiElement by remember { mutableStateOf(0) }
+        Chips(listOf("Acento", "Fondo", "Iconos biblioteca", "Etiquetas",
+            "Esquinas", "Barra progreso", "Barra inferior"), uiElement) { uiElement = it }
+        when (uiElement) {
+            0 -> ColorRoleEditor("Acento", prefs.themeAccent) {
+                onChange(prefs.copy(themeAccent = it, useCustomTheme = true,
+                    visualizerColorArgb = it, lyricsColorHighlight = it)) }
+            1 -> {
+                Chips(listOf("Degradado", "Sólido", "AMOLED", "Portada difuminada", "Imagen propia"),
+                    prefs.backgroundStyle) { onChange(prefs.copy(backgroundStyle = it)) }
+                ColorRoleEditor("Color de fondo", prefs.themeBackground) {
+                    onChange(prefs.copy(themeBackground = it, useCustomTheme = true)) }
+            }
+            2 -> Chips(listOf("Cristal", "Plana", "Borde neón"), prefs.libraryCardStyle) {
+                onChange(prefs.copy(libraryCardStyle = it)) }
+            3 -> Chips(listOf("Compacta", "Normal", "Amplia"), prefs.libraryDensity) {
+                onChange(prefs.copy(libraryDensity = it)) }
+            4 -> Chips(listOf("Rectas", "Suaves", "Muy redondas"), prefs.cornerStyle) {
+                onChange(prefs.copy(cornerStyle = it)) }
+            5 -> Chips(listOf("Normal", "Color acento", "Fina"), prefs.progressStyle) {
+                onChange(prefs.copy(progressStyle = it)) }
+            else -> SliderRow("Transparencia barra inferior/superficies",
+                prefs.surfaceAlpha, 0.4f..1f, { "${(it * 100).toInt()}%" }) {
+                onChange(prefs.copy(surfaceAlpha = it)) }
+        }
+        ReferencePreview(prefs)
+    }
+
     if (categoryVisible("Identidad", selected, query)) {
         SectionTitle("Identidad visual")
         Text("Cambia paleta, formas y composición. La C (Glass/Neón) es la elegida.",
@@ -440,6 +476,48 @@ fun CustomizationSections(
     }
 
     if (categoryVisible("Fondos", selected, query)) {
+        var bgTab by remember { mutableStateOf(2) }
+        Chips(listOf("Imágenes", "Colores", "Gradientes"), bgTab) { bgTab = it }
+        when (bgTab) {
+            0 -> {
+                Text("Imagen propia a pantalla completa (se elige en el reproductor, " +
+                    "fondo «Imagen propia») o portada difuminada.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Chips(listOf("Portada difuminada", "Imagen propia"),
+                    if (prefs.backgroundStyle == 4) 1 else 0) {
+                    onChange(prefs.copy(backgroundStyle = if (it == 1) 4 else 3)) }
+            }
+            1 -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0xFF0D0F16, 0xFF160A2E, 0xFF04222E, 0xFF0C1714, 0xFF000000)
+                    .forEach { argb ->
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                            .background(Color(argb.toInt()))
+                            .border(1.dp, MaterialTheme.colorScheme.outline,
+                                RoundedCornerShape(10.dp))
+                            .clickableNoRipple {
+                                onChange(prefs.copy(themeBackground = argb.toInt(),
+                                    backgroundStyle = 1, useCustomTheme = true))
+                            })
+                    }
+            }
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    0xFF2A1030 to 0xFF0D0F16, 0xFF4A0E6E to 0xFF2E0A3E,
+                    0xFF075A73 to 0xFF03202B, 0xFF123B2E to 0xFF0C1714,
+                    0xFF3E0A0A to 0xFF160505,
+                ).forEach { (a, b) ->
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                        .background(Brush.linearGradient(
+                            listOf(Color(a.toInt()), Color(b.toInt()))))
+                        .clickableNoRipple {
+                            onChange(prefs.copy(gradientStart = a.toInt(),
+                                gradientEnd = b.toInt(), backgroundStyle = 0,
+                                bgLibraryStyle = 2, bgLyricsStyle = 2))
+                        })
+                }
+            }
+        }
         SectionTitle("Fondo de la biblioteca")
         Chips(listOf("Identidad", "Sólido", "Degradado propio", "AMOLED"),
             prefs.bgLibraryStyle) { onChange(prefs.copy(bgLibraryStyle = it)) }
@@ -585,5 +663,108 @@ fun CustomizationSections(
                 visualizerShowPeakCaps = prefs.visualizerShowPeakCaps,
             ),
         )
+    }
+}
+
+/** Click sin ripple para muestras de color/gradiente. */
+@Composable
+private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
+    this.then(androidx.compose.foundation.clickable(
+        interactionSource = remember {
+            androidx.compose.foundation.interaction.MutableInteractionSource() },
+        indication = null, onClick = onClick))
+
+/**
+ * Preview fiel a la dirección visual de referencia: biblioteca con iconos
+ * circulares en acento, portada circular glass, controles circulares con
+ * anillo de acento, seekbar fina con degradado y mini EQ de barras/knobs.
+ * Todo sale de los tokens/Prefs reales: lo que se ve es lo que aplica.
+ */
+@Composable
+private fun ReferencePreview(prefs: Prefs) {
+    val t = designTokensFrom(prefs)
+    val accent = t.semantic.accent
+    val grad = Brush.horizontalGradient(
+        listOf(t.semantic.gradientStart, accent, t.semantic.primary))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(t.component.cardRadius))
+            .background(Brush.verticalGradient(
+                listOf(t.semantic.gradientStart, t.semantic.background)))
+            .border(1.dp, t.semantic.border, RoundedCornerShape(t.component.cardRadius))
+            .padding(t.primitive.spaceMd),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Biblioteca", color = t.semantic.text, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleSmall)
+        listOf("Todas las canciones", "Carpetas", "Álbumes", "Artistas").forEach { label ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(28.dp).clip(CircleShape)
+                    .border(1.dp, accent, CircleShape)
+                    .background(t.semantic.card.copy(alpha = t.surfaceAlpha)),
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                }
+                Text(label, color = t.semantic.text,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(72.dp).clip(CircleShape)
+                .background(Brush.radialGradient(
+                    listOf(t.semantic.card, t.semantic.background)))
+                .border(1.dp, accent.copy(alpha = 0.6f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Text("▶", color = t.semantic.text,
+                    style = MaterialTheme.typography.titleLarge)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Canción de ejemplo", color = t.semantic.text,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium)
+                Text("Artista", color = t.semantic.text.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.bodySmall)
+                Text("${prefs.playbackSpeed}x", color = accent,
+                    style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            listOf("⏮", "▶", "⏭").forEachIndexed { i, glyph ->
+                val size = if (i == 1) t.component.controlSize else 44.dp
+                Box(Modifier.size(size).clip(CircleShape)
+                    .border(if (i == 1) 2.dp else 1.dp, accent, CircleShape)
+                    .background(t.semantic.card.copy(alpha = t.surfaceAlpha)),
+                    contentAlignment = Alignment.Center) {
+                    Text(glyph, color = t.semantic.text)
+                }
+                Spacer(Modifier.width(14.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(t.component.progressHeight)
+            .clip(RoundedCornerShape(50)).background(t.semantic.bar.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth(0.45f).height(t.component.progressHeight)
+                .clip(RoundedCornerShape(50)).background(grad))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom) {
+            listOf(0.4f, 0.7f, 0.55f, 0.9f, 0.65f, 0.8f, 0.5f, 0.75f, 0.6f, 0.45f)
+                .forEach { h ->
+                    Box(Modifier.width(10.dp).height((36 * h).dp)
+                        .clip(RoundedCornerShape(5.dp)).background(grad))
+                }
+            listOf("Bass", "Treble").forEach { label ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(40.dp).clip(CircleShape)
+                        .border(1.dp, accent, CircleShape)
+                        .background(t.semantic.card), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                    }
+                    Text(label, color = t.semantic.text.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
     }
 }
