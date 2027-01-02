@@ -264,8 +264,19 @@ fun saveManualLyrics(context: Context, song: Song, text: String): Boolean {
     return ok
 }
 
-fun deleteManualLyrics(context: Context, song: Song) {
-    try { savedLyricsFile(context, song).delete() } catch (_: Exception) {}
+fun deleteManualLyrics(context: Context, song: Song): Boolean {
+    var ok = true
+    try { savedLyricsFile(context, song).delete() } catch (_: Exception) { ok = false }
+    // V4: también el .lrc junto a la canción, o la letra reaparecía.
+    if (song.path.isNotBlank()) {
+        try {
+            val sidecar = File(song.path.substringBeforeLast('.') + ".lrc")
+            if (sidecar.exists() && !sidecar.delete()) ok = false
+        } catch (_: Exception) { ok = false }
+    }
+    try { File(File(context.cacheDir, "lyrics-cache"), "${song.id}.json").delete() }
+    catch (_: Exception) {}
+    return ok
 }
 
 /**
@@ -318,14 +329,27 @@ suspend fun fetchLyrics(context: Context, song: Song): LyricsResult =
             LyricsResult.Plain(text.trim(), LyricsSource.EMBEDDED)
         }
     }
-    // 3) LRCLIB
+    // 3) LRCLIB (V4: caché en disco por canción, también el no-encontrado)
+    val cacheFile = File(File(context.cacheDir, "lyrics-cache").apply { mkdirs() }, "${song.id}.json")
+    try {
+        if (cacheFile.canRead() &&
+            System.currentTimeMillis() - cacheFile.lastModified() < 30L * 24 * 3600 * 1000
+        ) {
+            val cached = cacheFile.readText()
+            if (cached == "NOT_FOUND") return@withContext LyricsResult.NotFound
+            lyricsFromJson(JSONObject(cached))?.let { return@withContext it }
+        }
+    } catch (_: Exception) {}
     fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     val durationSec = (song.durationMs / 1000).toInt()
     val getUrl = "https://lrclib.net/api/get?artist_name=${enc(song.artist)}" +
         "&track_name=${enc(song.title)}&album_name=${enc(song.album)}&duration=$durationSec"
     httpGetJson(getUrl)?.let { body ->
         try {
-            lyricsFromJson(JSONObject(body))?.let { return@withContext it }
+            lyricsFromJson(JSONObject(body))?.let {
+                runCatching { cacheFile.writeText(body) }
+                return@withContext it
+            }
         } catch (_: Exception) {
         }
     }
@@ -344,10 +368,14 @@ suspend fun fetchLyrics(context: Context, song: Song): LyricsResult =
                     best = item
                 }
             }
-            best?.let { lyricsFromJson(it) }?.let { return@withContext it }
+            best?.let { b -> lyricsFromJson(b)?.let {
+                runCatching { cacheFile.writeText(b.toString()) }
+                return@withContext it
+            } }
         } catch (_: Exception) {
         }
     }
+    runCatching { cacheFile.writeText("NOT_FOUND") }
     LyricsResult.NotFound
 }
 
@@ -793,13 +821,14 @@ fun formatDuration(ms: Long): String {
 
 // Perfil de personalización exportable/importable (JSON, sin carpetas ni EQ)
 fun Prefs.toProfileJson(): String = JSONObject().apply {
-    put("app", "Music-lyrics"); put("version", 3)
+    put("app", "Music-lyrics"); put("version", 4); put("schema", 4)
     put("themeMode", themeMode.name); put("dynamicColor", dynamicColor)
     put("seedIndex", seedIndex); put("lyricsFontScale", lyricsFontScale.toDouble())
     put("roundCover", roundCover); put("shortFolders", shortFolders)
     put("buttonShape", buttonShape); put("fontStyle", fontStyle); put("cornerStyle", cornerStyle)
     put("customColorEnabled", customColorEnabled)
-    put("customColorHex", "#%06X".format(customColorArgb and 0xFFFFFF))
+    put("customColorArgb", customColorArgb)
+    put("customColorHex", "#%08X".format(customColorArgb))
     put("backgroundStyle", backgroundStyle); put("surfaceAlpha", surfaceAlpha.toDouble())
     put("controlSize", controlSize); put("playerLayout", playerLayout)
     put("animationMode", animationMode); put("swipeGestures", swipeGestures)
@@ -851,6 +880,11 @@ fun Prefs.toProfileJson(): String = JSONObject().apply {
 
 fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
     val o = JSONObject(raw.trim())
+    // V4: validación de esquema; perfiles viejos (v<=3) siguen entrando.
+    val appTag = o.optString("app", "Music-lyrics")
+    require(appTag == "Music-lyrics") { "Perfil de otra app: $appTag" }
+    val schema = o.optInt("schema", o.optInt("version", 1))
+    require(schema in 1..4) { "Esquema de perfil no soportado: $schema" }
     val hex = o.optString("customColorHex", "").removePrefix("#")
     copy(
         themeMode = runCatching { ThemeMode.valueOf(o.optString("themeMode", themeMode.name)) }.getOrDefault(themeMode),
@@ -863,8 +897,12 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
         fontStyle = o.optInt("fontStyle", fontStyle).coerceIn(0, 3),
         cornerStyle = o.optInt("cornerStyle", cornerStyle).coerceIn(0, 2),
         customColorEnabled = o.optBoolean("customColorEnabled", customColorEnabled),
-        customColorArgb = if (hex.length == 6) (0xFF000000 or hex.toLong(16)).toInt() else customColorArgb,
-        backgroundStyle = o.optInt("backgroundStyle", backgroundStyle).coerceIn(0, 4),
+        customColorArgb = if (o.has("customColorArgb")) o.optInt("customColorArgb", customColorArgb)
+            else if (hex.length == 8) hex.toLongOrNull(16)?.toInt() ?: customColorArgb
+            else if (hex.length == 6) (0xFF000000L or (hex.toLongOrNull(16) ?: 0)).toInt()
+            else customColorArgb,
+        backgroundStyle = o.optInt("backgroundStyle", backgroundStyle).coerceIn(0, 4)
+            .let { if (it == 4 && customBackgroundPath.isBlank()) 0 else it },
         surfaceAlpha = o.optDouble("surfaceAlpha", surfaceAlpha.toDouble()).toFloat().coerceIn(0.4f, 1f),
         controlSize = o.optInt("controlSize", controlSize).coerceIn(0, 2),
         playerLayout = o.optInt("playerLayout", playerLayout).coerceIn(0, 2),

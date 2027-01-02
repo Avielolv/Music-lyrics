@@ -88,7 +88,8 @@ object DspNative {
                 .coerceIn(-12f, 9f),
             trebleDb = prefs.dspTrebleMb / 100f,
             balance = prefs.dspBalance / 100f,
-            width = prefs.dspWidth / 100f,
+            // V4: virtualizer heredado mapea a ancho estéreo en DSP (antes muerto).
+            width = (prefs.dspWidth / 100f + prefs.virtualizer / 1000f * 0.6f).coerceIn(0f, 2f),
             crossfeed = prefs.dspCrossfeed / 100f,
             compAmount = prefs.dspCompressor / 100f,
             limiter = prefs.dspLimiter,

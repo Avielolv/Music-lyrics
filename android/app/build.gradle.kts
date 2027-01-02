@@ -34,7 +34,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // V4: release optimizada (debug sigue sin minificar).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
     compileOptions {
@@ -76,6 +82,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }
 
 // FFmpeg LGPL: descarga el release público de ffmpeg-android-build y deja

@@ -1009,10 +1009,29 @@ fun SectionProfileManager(
     }
 
     fun applyResult(result: SectionApplyResult, what: String) {
-        onApply(result.prefs)
-        onApplyExtras(result.extras, result.section)
+        // V4 P0: ruta ÚNICA de aplicación. Antes onApply(result.prefs) y
+        // después onApplyExtras copiaba sobre el `prefs` capturado (viejo),
+        // sobrescribiendo la sección recién aplicada. Ahora los extras se
+        // fusionan sobre result.prefs y se entrega un solo Prefs.
+        val e = result.extras
+        val merged = result.prefs.copy(
+            playerDesignId = e.playerDesignId ?: result.prefs.playerDesignId,
+            visualizerStyle = e.visualizerStyle ?: result.prefs.visualizerStyle,
+            visualizerSensitivity = e.visualizerSensitivity ?: result.prefs.visualizerSensitivity,
+            visualizerBarCount = e.visualizerBarCount ?: result.prefs.visualizerBarCount,
+            visualizerHeightDp = (e.visualizerHeightDp ?: result.prefs.visualizerHeightDp).coerceIn(24, 240),
+            visualizerSizeScale = e.visualizerSizeScale ?: result.prefs.visualizerSizeScale,
+            visualizerAlpha = e.visualizerAlpha ?: result.prefs.visualizerAlpha,
+            visualizerIntensity = e.visualizerIntensity ?: result.prefs.visualizerIntensity,
+            visualizerFallSpeed = e.visualizerFallSpeed ?: result.prefs.visualizerFallSpeed,
+            visualizerSmoothing = e.visualizerSmoothing ?: result.prefs.visualizerSmoothing,
+            visualizerColorArgb = e.visualizerAccentArgb ?: result.prefs.visualizerColorArgb,
+            visualizerUseThemeColor = if (e.visualizerAccentArgb != null) false else result.prefs.visualizerUseThemeColor,
+            visualizerShowPeakCaps = e.visualizerShowPeakCaps ?: result.prefs.visualizerShowPeakCaps,
+        )
+        onApply(merged)
         if (applyAudioFx && result.section == ProfileSection.AUDIO) {
-            AudioFx.apply(result.prefs)
+            AudioFx.apply(merged)
         }
         message = what
     }

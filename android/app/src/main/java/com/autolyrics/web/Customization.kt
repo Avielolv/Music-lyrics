@@ -50,11 +50,12 @@ import kotlinx.coroutines.withContext
 // el color. Todo persiste en Prefs y entra al perfil JSON.
 
 val CustomCategories = listOf(
-    "Identidad", "Tema", "Fondos", "Reproductor", "Controles",
+    "Studio", "Identidad", "Tema", "Fondos", "Reproductor", "Controles",
     "Tipografía", "Animaciones", "Biblioteca", "Letras", "Audio", "Perfiles",
 )
 
 private val CategoryKeywords = mapOf(
+    "Studio" to "studio temas galeria midnight aurora minimal glass cyberwave amoled retro cinematic ocean custom",
     "Identidad" to "identidad editorial hifi estudio glass neon diseño",
     "Tema" to "tema color rgb hex primario secundario acento fondo superficie tarjeta boton texto icono barra borde degradado",
     "Fondos" to "fondo biblioteca reproductor letras imagen portada desenfoque oscurecer transparencia",
@@ -215,6 +216,42 @@ fun CustomizationSections(
             }
             if (path != null) { onChange(prefs.copy(importedFontPath = path)); fontMsg = "Fuente importada aplicada" }
             else fontMsg = "No se pudo importar la fuente"
+        }
+    }
+
+    if (categoryVisible("Studio", selected, query)) {
+        SectionTitle("Studio de Diseño · temas")
+        Text(
+            "Cada tema aplica roles semánticos reales a toda la app. " +
+                "Custom Studio conserva tus colores y abre la edición por rol en Tema.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val tokens = LocalDesignTokens.current
+        StudioThemes.forEach { studio ->
+            val preview = studio.apply(prefs)
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(tokens.component.cardRadius))
+                    .background(Color(preview.themeCard))
+                    .border(1.dp, Color(preview.themeBorder), RoundedCornerShape(tokens.component.cardRadius))
+                    .padding(tokens.primitive.spaceMd),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(studio.name, color = Color(preview.themeText),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(tokens.primitive.spaceXs)) {
+                        listOf(preview.themePrimary, preview.themeSecondary, preview.themeAccent)
+                            .forEach { argb ->
+                                Box(Modifier.size(tokens.primitive.iconSm).clip(CircleShape)
+                                    .background(Color(argb)))
+                            }
+                    }
+                }
+                TextButton(onClick = { onChange(studio.apply(prefs)) }) { Text("Aplicar") }
+            }
         }
     }
 
@@ -391,22 +428,14 @@ fun CustomizationSections(
                 visualizerSensitivity = prefs.visualizerSensitivity,
                 visualizerBarCount = prefs.visualizerBarCount,
                 visualizerHeightDp = prefs.visualizerHeightDp,
+                visualizerSizeScale = prefs.visualizerSizeScale,
                 visualizerAlpha = prefs.visualizerAlpha,
                 visualizerIntensity = prefs.visualizerIntensity,
+                visualizerFallSpeed = prefs.visualizerFallSpeed,
+                visualizerSmoothing = prefs.visualizerSmoothing,
+                visualizerAccentArgb = prefs.visualizerColorArgb,
+                visualizerShowPeakCaps = prefs.visualizerShowPeakCaps,
             ),
-            onApplyExtras = { extras, _ ->
-                onChange(
-                    prefs.copy(
-                        playerDesignId = extras.playerDesignId ?: prefs.playerDesignId,
-                        visualizerStyle = extras.visualizerStyle ?: prefs.visualizerStyle,
-                        visualizerSensitivity = extras.visualizerSensitivity ?: prefs.visualizerSensitivity,
-                        visualizerBarCount = extras.visualizerBarCount ?: prefs.visualizerBarCount,
-                        visualizerHeightDp = extras.visualizerHeightDp ?: prefs.visualizerHeightDp,
-                        visualizerAlpha = extras.visualizerAlpha ?: prefs.visualizerAlpha,
-                        visualizerIntensity = extras.visualizerIntensity ?: prefs.visualizerIntensity,
-                    ),
-                )
-            },
         )
     }
 }

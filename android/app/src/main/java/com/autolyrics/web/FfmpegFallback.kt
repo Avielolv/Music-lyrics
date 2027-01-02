@@ -27,10 +27,21 @@ object FfmpegFallback {
                 )
                 if (!out.exists() || out.length() <= 44) {
                     val tmp = File(dir, out.name + ".tmp")
-                    val msg = FfmpegNative.decodeToWav(src.absolutePath, tmp.absolutePath)
-                    check(msg.startsWith("OK")) { msg }
-                    check(tmp.renameTo(out)) { "No se pudo guardar el WAV decodificado" }
+                    try {
+                        val msg = FfmpegNative.decodeToWav(src.absolutePath, tmp.absolutePath)
+                        check(msg.startsWith("OK")) { msg }
+                        check(tmp.length() > 44) { "WAV decodificado vacío" }
+                        if (out.exists()) out.delete()
+                        check(tmp.renameTo(out)) { "No se pudo guardar el WAV decodificado" }
+                    } finally {
+                        // V4: sin temporales huérfanos tras error/cancelación.
+                        if (tmp.exists()) tmp.delete()
+                    }
                 }
+                // Poda de caché: máximo ~20 WAV, borra los más viejos.
+                dir.listFiles { f -> f.extension == "wav" }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.drop(20)?.forEach { it.delete() }
                 Uri.fromFile(out)
             }
         }

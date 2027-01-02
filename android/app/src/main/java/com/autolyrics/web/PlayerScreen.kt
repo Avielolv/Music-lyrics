@@ -1638,6 +1638,7 @@ fun EqualizerDialog(
                                 update(
                                     prefs.copy(
                                         eqEnabled = true,
+                                        eqParametric = false,
                                         eqPreset = name,
                                         eqBandsMb = presetForBands(name, bands.size),
                                     ),
@@ -1696,7 +1697,7 @@ fun EqualizerDialog(
                     valueRange = 0f..1000f,
                 )
                 Text(
-                    "Espacial (virtualizer): ${prefs.virtualizer / 10}%",
+                    "Espacial (virtualizer${if (prefs.dspEnabled) " → ancho DSP" else ""}): ${prefs.virtualizer / 10}%",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Slider(

@@ -9,6 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
+import android.widget.Toast
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -30,6 +32,18 @@ import com.google.common.util.concurrent.ListenableFuture
 class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var deviceCallback: AudioDeviceCallback? = null
+    // V4: caché de biblioteca para Android Auto (antes loadSongs completo
+    // en cada onGetChildren/onAddMediaItems).
+    @Volatile private var cachedSongs: List<Song>? = null
+    @Volatile private var cachedAtMs: Long = 0
+    private fun songsCached(): List<Song> {
+        val now = System.currentTimeMillis()
+        val hit = cachedSongs
+        if (hit != null && now - cachedAtMs < 60_000) return hit
+        val fresh = runCatching { loadSongs(this) }.getOrDefault(emptyList())
+        cachedSongs = fresh; cachedAtMs = now
+        return fresh
+    }
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
         override fun onGetLibraryRoot(
@@ -64,8 +78,7 @@ class PlaybackService : MediaLibraryService() {
                 )
             }
             val prefs = PrefsStore(this@PlaybackService).load()
-            val songs = runCatching { loadSongs(this@PlaybackService) }
-                .getOrDefault(emptyList())
+            val songs = songsCached()
                 .filter { prefs.isFolderUsed(it.folder) }
             val from = (page * pageSize).coerceIn(0, songs.size)
             val to = (from + pageSize).coerceIn(from, songs.size)
@@ -81,8 +94,7 @@ class PlaybackService : MediaLibraryService() {
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> {
             // Android Auto manda solo el mediaId: se resuelve el Uri real.
-            val songs = runCatching { loadSongs(this@PlaybackService) }
-                .getOrDefault(emptyList())
+            val songs = songsCached()
                 .associateBy { it.id.toString() }
             val resolved = mediaItems.map { item ->
                 val song = songs[item.mediaId]
@@ -93,6 +105,29 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
             return Futures.immediateFuture(resolved)
+        }
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // V4: reanudación desde notificación/Android Auto sin Activity.
+            val store = PrefsStore(this@PlaybackService)
+            val resume = store.loadResume()
+            val byId = songsCached().associateBy { it.id }
+            val restored = resume?.first?.mapNotNull { byId[it] }.orEmpty()
+            if (restored.isEmpty()) {
+                return Futures.immediateFuture(
+                    MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0),
+                )
+            }
+            val index = (resume?.second ?: 0).coerceIn(0, restored.lastIndex)
+            val pos = resume?.third ?: 0L
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(
+                    restored.map { it.toMediaItem() }, index, pos,
+                ),
+            )
         }
     }
 
@@ -149,9 +184,25 @@ class PlaybackService : MediaLibraryService() {
         deviceCallback = OutputDetector.register(this) { }
         // Efectos de audio (ecualizador, graves, espacial, loudness)
         AudioFx.attach(player.audioSessionId, initialPrefs)
+        player.setPlaybackSpeed(initialPrefs.playbackSpeed.coerceIn(0.5f, 2.0f))
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 AudioFx.attach(audioSessionId, PrefsStore(this@PlaybackService).load())
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // V4 P0 servicio: error visible y salto, también sin UI
+                // (notificación/Bluetooth/Android Auto).
+                Toast.makeText(
+                    this@PlaybackService,
+                    "No se pudo reproducir: ${error.errorCodeName}. Saltando.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                if (player.hasNextMediaItem()) {
+                    player.seekToNextMediaItem(); player.prepare(); player.play()
+                } else {
+                    player.pause()
+                }
             }
         })
         mediaSession = MediaLibrarySession.Builder(this, player, libraryCallback)

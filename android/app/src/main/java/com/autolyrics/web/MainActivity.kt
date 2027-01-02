@@ -113,6 +113,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import android.widget.Toast
+import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.withContext
 
 private val SeedColors = listOf(
@@ -247,7 +251,11 @@ private fun AutoLyricsTheme(prefs: Prefs, content: @Composable () -> Unit) {
         large = RoundedCornerShape(corner),
         extraLarge = RoundedCornerShape(corner),
     )
-    MaterialTheme(colorScheme = schemeWithAlpha, typography = typography, shapes = shapes, content = content)
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalDesignTokens provides designTokensFrom(prefs),
+    ) {
+        MaterialTheme(colorScheme = schemeWithAlpha, typography = typography, shapes = shapes, content = content)
+    }
 }
 
 private enum class Tab(val label: String) {
@@ -265,9 +273,20 @@ private fun AutoLyricsApp() {
         val callback = OutputDetector.register(context) { prefs = it }
         onDispose { OutputDetector.unregister(context, callback) }
     }
+    // V4 rendimiento: estado inmediato, persistencia con debounce
+    // (antes cada tick de slider serializaba las ~120 claves).
+    var saveJob by remember { mutableStateOf<Job?>(null) }
+    val saveScope = rememberCoroutineScope()
     fun updatePrefs(new: Prefs) {
         prefs = new
-        prefsStore.save(new)
+        saveJob?.cancel()
+        saveJob = saveScope.launch {
+            delay(250)
+            prefsStore.save(new)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { saveJob?.cancel(); prefsStore.save(prefs) }
     }
 
     AutoLyricsTheme(prefs) {
@@ -348,6 +367,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     // Fase 8: segundo reproductor para crossfade con solape real.
     var crossfadePlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var crossfadeJob by remember { mutableStateOf<Job?>(null) }
+    var ffmpegJob by remember { mutableStateOf<Job?>(null) }
 
     fun cancelRealCrossfade(restoreVolume: Boolean = true) {
         crossfadeJob?.cancel(); crossfadeJob = null
@@ -428,6 +448,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     fun playPauseWithFade() {
         val c = controller ?: return
         if (c.isPlaying) {
+            cancelRealCrossfade()
             fadeTo(0f, prefs.fadeMs) {
                 c.pause()
                 applyVolume(1f)
@@ -470,6 +491,24 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                 val id = mediaItem?.mediaId?.toLongOrNull()
                 currentSong = queue.firstOrNull { it.id == id } ?: currentSong
                 durationMs = c.duration.coerceAtLeast(0)
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+                ) crossfadeDoneFor = null
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // V4 P0: ningún fallo silencioso; avisar y saltar.
+                Toast.makeText(
+                    context,
+                    "No se pudo reproducir: ${error.errorCodeName}. Saltando a la siguiente.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                cancelRealCrossfade()
+                if (c.hasNextMediaItem()) {
+                    c.seekToNextMediaItem(); c.prepare(); c.play()
+                } else {
+                    c.pause()
+                }
             }
 
             override fun onShuffleModeEnabledChanged(enabled: Boolean) {
@@ -499,8 +538,11 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                     c.duration > 0 && c.hasNextMediaItem() &&
                     crossfadeDoneFor != song.id
                 ) {
+                    // V4 P0: tiempo real según velocidad (0.5x-2.0x).
+                    val speed = prefs.playbackSpeed.coerceIn(0.5f, 2.0f)
                     val remaining = c.duration - c.currentPosition
-                    if (remaining in 1..(prefs.crossfadeSec * 1000L)) {
+                    val windowMs = (prefs.crossfadeSec * 1000L * speed).toLong()
+                    if (remaining in 1..windowMs) {
                         crossfadeDoneFor = song.id
                         val idx = c.currentMediaItemIndex
                         val nextIdx = when {
@@ -515,9 +557,9 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                             queue.getOrNull(idx)?.id == song.id &&
                             ffmpegExt.none { next.path.lowercase().endsWith(it) }
                         if (canOverlap && next != null) {
-                            startRealCrossfade(next, remaining.coerceAtLeast(500))
+                            startRealCrossfade(next, (remaining / speed).toLong().coerceAtLeast(500))
                         } else {
-                            fadeTo(0f, remaining.toInt().coerceAtLeast(200)) {
+                            fadeTo(0f, (remaining / speed).toInt().coerceAtLeast(200)) {
                                 fadeTo(1f, prefs.crossfadeSec * 1000)
                             }
                         }
@@ -525,7 +567,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                 }
                 // Guardar reanudación cada ~5 s
                 ticks++
-                if (prefs.resumeEnabled && ticks % 20 == 0 && queue.isNotEmpty()) {
+                if (prefs.resumeEnabled && c.isPlaying && ticks % 20 == 0 && queue.isNotEmpty()) {
                     prefsStore.saveResume(
                         queue.map { it.id },
                         c.currentMediaItemIndex,
@@ -533,7 +575,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                     )
                 }
             }
-            delay(250)
+            delay(if (controller?.isPlaying == true || showPlayer) 250 else 1000)
         }
     }
 
@@ -619,48 +661,59 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     fun playQueue(list: List<Song>, startIndex: Int) {
         val c = controller ?: return
         queue = list
-        // Fase 4: si la canción inicial es de un formato que Android no
-        // abre, FFmpeg la decodifica a WAV en caché antes de reproducir.
+        crossfadeDoneFor = null
+        cancelRealCrossfade()
+        ffmpegJob?.cancel()
         val start = list.getOrNull(startIndex)
-        if (start != null && FfmpegNative.needsFfmpeg(start.path)) {
-            currentSong = start
-            showPlayer = true
-            scope.launch {
-                val uri = FfmpegFallback.decode(context, start).getOrNull()
-                if (uri != null) {
-                    val items = list.map { song ->
-                        mediaItemFor(song, if (song.id == start.id) uri else song.uri)
-                    }
+        currentSong = start
+        showPlayer = true
+        // V4 P0 FFmpeg/cola: se decodifican TODAS las pistas exóticas de
+        // la cola (antes solo la inicial y las demás fallaban al llegar),
+        // en orden desde la inicial, cancelable si cambia la selección y
+        // con error visible por pista (sin fallos silenciosos).
+        ffmpegJob = scope.launch {
+            val uris = HashMap<Long, android.net.Uri>()
+            val ordered = list.drop(startIndex) + list.take(startIndex)
+            var started = false
+            for (song in ordered) {
+                coroutineContext.ensureActive()
+                if (FfmpegNative.needsFfmpeg(song.path)) {
+                    FfmpegFallback.decode(context, song)
+                        .onSuccess { uris[song.id] = it }
+                        .onFailure { e ->
+                            Toast.makeText(
+                                context,
+                                "FFmpeg no pudo decodificar ${song.title}: ${e.message}",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                }
+                // En cuanto la inicial está lista, arranca sin esperar
+                // al resto de la cola.
+                if (song.id == start?.id && !started) {
+                    started = true
+                    val items = list.map { mediaItemFor(it, uris[it.id] ?: it.uri) }
                     c.setMediaItems(items, startIndex, 0)
                     c.prepare()
                     c.setPlaybackSpeed(prefs.playbackSpeed)
+                    c.volume = 0f
                     c.play()
+                    fadeTo(1f, prefs.fadeMs)
                 }
             }
-            return
+            // Cola completa ya decodificada: sustituir URIs exóticas
+            // conservando índice y posición si algo cambió.
+            if (uris.keys.any { id -> list.firstOrNull { it.id == id }?.id != start?.id } && queue == list) {
+                val idx = c.currentMediaItemIndex
+                val pos = c.currentPosition.coerceAtLeast(0)
+                val playing = c.isPlaying
+                val items = list.map { mediaItemFor(it, uris[it.id] ?: it.uri) }
+                c.setMediaItems(items, idx.coerceIn(0, list.lastIndex), pos)
+                c.prepare()
+                c.setPlaybackSpeed(prefs.playbackSpeed)
+                if (playing) c.play()
+            }
         }
-        val items = list.map { song ->
-            MediaItem.Builder()
-                .setMediaId(song.id.toString())
-                .setUri(song.uri)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(song.title)
-                        .setArtist(song.artist)
-                        .setAlbumTitle(song.album)
-                        .build(),
-                )
-                .build()
-        }
-        c.setMediaItems(items, startIndex, 0)
-        c.prepare()
-        c.setPlaybackSpeed(prefs.playbackSpeed)
-        crossfadeDoneFor = null
-        c.volume = 0f
-        c.play()
-        fadeTo(1f, prefs.fadeMs)
-        currentSong = list.getOrNull(startIndex)
-        showPlayer = true
     }
 
     var tab by remember { mutableStateOf(Tab.SONGS) }
@@ -709,7 +762,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             onPrevious = { crossfadeDoneFor = null; cancelRealCrossfade(); controller?.seekToPreviousMediaItem() },
             sleepRemainingMin = sleepRemainingMin,
             onSleepTimer = { startSleepTimer(it) },
-            onSeek = { controller?.seekTo(it) },
+            onSeek = { cancelRealCrossfade(); crossfadeDoneFor = null; controller?.seekTo(it) },
             onToggleShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
             onCycleRepeat = {
                 controller?.let {
