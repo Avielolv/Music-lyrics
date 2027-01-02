@@ -323,7 +323,7 @@ object SectionProfileCodec {
     const val KEY_EXTRAS = "_extras"
     const val FORMAT_VERSION = 1
 
-    /** Campos de Prefs que pertenecen a cada sección (107 en total). */
+    /** Campos de Prefs que pertenecen a cada sección (108 en total). */
     fun fieldNames(section: ProfileSection): List<String> = when (section) {
         ProfileSection.THEME -> listOf("themeMode", "dynamicColor", "seedIndex", "customColorEnabled", "customColorArgb", "surfaceAlpha", "identity", "useCustomTheme", "themePrimary", "themeSecondary", "themeAccent", "themeBackground", "themeSurface", "themeCard", "themeButton", "themeText", "themeIcon", "themeBar", "themeBorder", "gradientStart", "gradientEnd", "bgLibraryStyle", "bgLyricsStyle", "bgDarken", "bgBlurDp", "buttonShape", "fontStyle", "cornerStyle", "fontScaleGlobal", "fontWeightGlobal", "letterSpacingEm", "importedFontPath", "animationMode", "animationSpeed", "animationIntensity")
         ProfileSection.PLAYER_DESIGN -> listOf("roundCover", "backgroundStyle", "customBackgroundPath", "controlSize", "playerLayout", "coverShape", "coverScale", "controlSpacing", "showShuffleRepeat", "progressStyle", "playerBlocksJson")

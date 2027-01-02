@@ -153,3 +153,14 @@ val reportTestFailures by tasks.registering {
     }
 }
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach { finalizedBy(reportTestFailures) }
+
+// V4 diagnóstico CI: la causa raíz de un fallo de compilación también
+// como anotación ::error:: (mismo motivo que reportTestFailures).
+gradle.buildFinished(org.gradle.api.Action<org.gradle.BuildResult> { result ->
+    var cause: Throwable? = result.failure
+    while (cause != null) {
+        val msg = (cause.message ?: cause.javaClass.name).replace("\n", "%0A")
+        println("::error title=BuildFailure::" + msg.take(900))
+        cause = cause.cause
+    }
+})
