@@ -67,6 +67,34 @@ class V4CoreTest {
         assertTrue(!back.visualizerUseThemeColor && !back.visualizerShowPeakCaps)
     }
 
+    @Test fun tokenInheritanceComponentWinsOverScreenOverGlobal() {
+        val base = Prefs(themeAccent = 0xFF000001.toInt())
+        val screened = base.withScreenOverride("Biblioteca", "accent", 0xFF000002.toInt())
+        val comp = screened.withComponentOverride("MiniPlayer", "accent", 0xFF000003.toInt())
+        assertEquals(0xFF000001.toInt(),
+            designTokensFrom(comp).semantic.accent.value.toInt())
+        assertEquals(0xFF000002.toInt(),
+            designTokensFrom(comp, screen = "Biblioteca").semantic.accent.value.toInt())
+        assertEquals(0xFF000003.toInt(),
+            designTokensFrom(comp, "Biblioteca", "MiniPlayer").semantic.accent.value.toInt())
+        val reset = comp.resetComponentOverrides("MiniPlayer")
+        assertEquals(0xFF000002.toInt(),
+            designTokensFrom(reset, "Biblioteca", "MiniPlayer").semantic.accent.value.toInt())
+        // Overrides viajan en el perfil global sin pérdida.
+        val back = Prefs().applyProfileJson(comp.toProfileJson())!!
+        assertEquals(comp.screenOverridesJson, back.screenOverridesJson)
+        assertEquals(comp.componentOverridesJson, back.componentOverridesJson)
+    }
+
+    @Test fun savedThemeExportImportValidated() {
+        val theme = SavedTheme("Mi tema", Prefs(crossfadeSec = 5).toProfileJson())
+        val back = parseSavedThemeExport(theme.toExportJson())!!
+        assertEquals("Mi tema", back.name)
+        assertEquals(5, Prefs().applyProfileJson(back.profileJson)!!.crossfadeSec)
+        assertEquals(null, parseSavedThemeExport("{\"app\":\"Otra\"}"))
+        assertEquals(null, parseSavedThemeExport("no json"))
+    }
+
     @Test fun crossfadeWindowScalesWithSpeed() {
         fun windowMs(sec: Int, speed: Float) =
             (sec * 1000L * speed.coerceIn(0.5f, 2.0f)).toLong()

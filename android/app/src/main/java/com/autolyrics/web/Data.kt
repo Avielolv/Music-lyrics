@@ -519,6 +519,10 @@ data class Prefs(
     val visualizerUseThemeColor: Boolean = true,
     val visualizerColorArgb: Int = 0xFF00E5FF.toInt(),
     val visualizerShowPeakCaps: Boolean = true,
+    // V4 Studio: herencia Global -> Pantalla -> Componente. JSON
+    // {"pantalla":{"rol":argb}} / {"componente":{"rol":argb}}.
+    val screenOverridesJson: String = "{}",
+    val componentOverridesJson: String = "{}",
 )
 
 fun Prefs.isFolderUsed(folder: String): Boolean =
@@ -652,6 +656,8 @@ class PrefsStore(context: Context) {
         visualizerUseThemeColor = sp.getBoolean("visualizerUseThemeColor", true),
         visualizerColorArgb = sp.getInt("visualizerColorArgb", 0xFF00E5FF.toInt()),
         visualizerShowPeakCaps = sp.getBoolean("visualizerShowPeakCaps", true),
+        screenOverridesJson = sp.getString("screenOverridesJson", "{}") ?: "{}",
+        componentOverridesJson = sp.getString("componentOverridesJson", "{}") ?: "{}",
     )
 
     fun save(prefs: Prefs) {
@@ -776,6 +782,8 @@ class PrefsStore(context: Context) {
             .putBoolean("visualizerUseThemeColor", prefs.visualizerUseThemeColor)
             .putInt("visualizerColorArgb", prefs.visualizerColorArgb)
             .putBoolean("visualizerShowPeakCaps", prefs.visualizerShowPeakCaps)
+            .putString("screenOverridesJson", prefs.screenOverridesJson)
+            .putString("componentOverridesJson", prefs.componentOverridesJson)
             .apply()
     }
 
@@ -819,7 +827,7 @@ fun formatDuration(ms: Long): String {
 }
 
 
-// Perfil completo exportable/importable (JSON, los 120 campos de Prefs).
+// Perfil completo exportable/importable (JSON, los 122 campos de Prefs).
 // Rutas locales (fondo/fuente) viajan pero al importar solo se aplican si el archivo existe.
 fun Prefs.toProfileJson(): String = JSONObject().apply {
     put("app", "Music-lyrics"); put("version", 4); put("schema", 4)
@@ -899,6 +907,8 @@ fun Prefs.toProfileJson(): String = JSONObject().apply {
     put("visualizerEnabled", visualizerEnabled)
     put("resumeEnabled", resumeEnabled)
     put("importedFontPath", importedFontPath)
+    put("screenOverridesJson", screenOverridesJson)
+    put("componentOverridesJson", componentOverridesJson)
 }.toString(2)
 
 fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
@@ -1040,5 +1050,9 @@ fun Prefs.applyProfileJson(raw: String): Prefs? = runCatching {
         visualizerEnabled = o.optBoolean("visualizerEnabled", visualizerEnabled),
         resumeEnabled = o.optBoolean("resumeEnabled", resumeEnabled),
         importedFontPath = localPath("importedFontPath", importedFontPath),
+        screenOverridesJson = o.optString("screenOverridesJson", screenOverridesJson)
+            .takeIf { runCatching { JSONObject(it) }.isSuccess } ?: screenOverridesJson,
+        componentOverridesJson = o.optString("componentOverridesJson", componentOverridesJson)
+            .takeIf { runCatching { JSONObject(it) }.isSuccess } ?: componentOverridesJson,
     )
 }.getOrNull()

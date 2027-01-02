@@ -698,6 +698,11 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         bottomBar = {
             Column {
                 if (currentSong != null) {
+                    // Herencia: tokens con override de componente MiniPlayer.
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalDesignTokens provides designTokensFrom(
+                            prefs, screen = "Biblioteca", component = "MiniPlayer"),
+                    ) {
                     MiniPlayer(
                         song = currentSong!!,
                         isPlaying = isPlaying,
@@ -705,6 +710,7 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                         onPlayPause = { playPauseWithFade() },
                         onNext = { controller?.seekToNextMediaItem() },
                     )
+                    }
                 }
                 NavigationBar {
                     NavigationBarItem(

@@ -45,6 +45,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -538,8 +542,20 @@ private fun SyncedLyrics(
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(currentIndex) {
-        if (currentIndex >= 0) {
+    // V4 P2 letras: scroll manual pausa el auto-scroll; botón para volver
+    // a sincronía y reanudación automática tras 8 s sin tocar.
+    var manualScroll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) manualScroll = true
+        }
+    }
+    LaunchedEffect(manualScroll) {
+        if (manualScroll) { delay(8_000); manualScroll = false }
+    }
+    LaunchedEffect(currentIndex, manualScroll) {
+        if (currentIndex >= 0 && !manualScroll) {
             listState.animateScrollToItem(
                 index = currentIndex,
                 scrollOffset = -listState.layoutInfo.viewportSize.height / 3,
@@ -604,6 +620,25 @@ private fun SyncedLyrics(
                         .padding(vertical = 4.dp),
                 )
             }
+        }
+        if (manualScroll && currentIndex >= 0) {
+            TextButton(
+                onClick = {
+                    manualScroll = false
+                    scope.launch {
+                        listState.animateScrollToItem(
+                            index = currentIndex,
+                            scrollOffset = -listState.layoutInfo.viewportSize.height / 3,
+                        )
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        RoundedCornerShape(50),
+                    ),
+            ) { Text("Volver a sincronía") }
         }
     }
 }

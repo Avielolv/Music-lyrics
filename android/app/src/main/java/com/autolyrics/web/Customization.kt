@@ -265,6 +265,41 @@ fun CustomizationSections(
         var newThemeName by remember { mutableStateOf("") }
         var themeMsg by remember { mutableStateOf<String?>(null) }
         fun persist(list: List<SavedTheme>) { savedThemes = list; themeStore.save(list) }
+        var pendingExport by remember { mutableStateOf<SavedTheme?>(null) }
+        val themeExporter = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            val theme = pendingExport; pendingExport = null
+            if (uri != null && theme != null) scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(theme.toExportJson().toByteArray())
+                        } ?: error("sin salida")
+                    }.isSuccess
+                }
+                themeMsg = if (ok) "Tema «${theme.name}» exportado"
+                    else "No se pudo exportar el tema"
+            }
+        }
+        val themeImporter = rememberLauncherForActivityResult(
+            ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()?.readText()
+                    }.getOrNull()
+                }
+                val imported = text?.let { parseSavedThemeExport(it) }
+                // Validación completa contra el perfil antes de guardar.
+                if (imported != null && prefs.applyProfileJson(imported.profileJson) != null) {
+                    persist(savedThemes.filterNot { it.name == imported.name } + imported)
+                    themeMsg = "Tema «${imported.name}» importado"
+                } else themeMsg = "Archivo de tema no válido"
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(value = newThemeName, onValueChange = { newThemeName = it },
@@ -300,8 +335,66 @@ fun CustomizationSections(
                         }); newThemeName = ""
                     } else themeMsg = "Escribe el nombre nuevo arriba y toca Renombrar"
                 }) { Text("Renombrar") }
+                TextButton(onClick = {
+                    pendingExport = saved
+                    themeExporter.launch(saved.name.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json")
+                }) { Text("Exportar") }
                 TextButton(onClick = { persist(savedThemes - saved) }) { Text("Eliminar") }
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                pendingExport = SavedTheme(
+                    newThemeName.trim().ifBlank { "Tema actual" }, prefs.toProfileJson())
+                themeExporter.launch("music-lyrics-tema.json")
+            }) { Text("Exportar tema actual (JSON)") }
+            TextButton(onClick = { themeImporter.launch("application/json") }) {
+                Text("Importar tema (JSON)")
+            }
+        }
+        SectionTitle("Herencia Global → Pantalla → Componente")
+        Text(
+            "El color de componente gana sobre el de pantalla, y el de " +
+                "pantalla sobre el global. Restablecer quita solo ese nivel.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        var ovScreen by remember { mutableStateOf(0) }
+        var ovComponent by remember { mutableStateOf(0) }
+        var ovRole by remember { mutableStateOf(2) } // accent
+        Text("Pantalla", style = MaterialTheme.typography.bodySmall)
+        Chips(TOKEN_SCREENS, ovScreen) { ovScreen = it }
+        Text("Componente", style = MaterialTheme.typography.bodySmall)
+        Chips(TOKEN_COMPONENTS, ovComponent) { ovComponent = it }
+        Text("Rol", style = MaterialTheme.typography.bodySmall)
+        Chips(TOKEN_ROLES, ovRole) { ovRole = it }
+        val roleName = TOKEN_ROLES[ovRole]
+        val globalArgb = when (roleName) {
+            "primary" -> prefs.themePrimary; "secondary" -> prefs.themeSecondary
+            "accent" -> prefs.themeAccent; "background" -> prefs.themeBackground
+            "surface" -> prefs.themeSurface; "card" -> prefs.themeCard
+            "button" -> prefs.themeButton; "text" -> prefs.themeText
+            "icon" -> prefs.themeIcon; "bar" -> prefs.themeBar
+            "border" -> prefs.themeBorder; "gradientStart" -> prefs.gradientStart
+            else -> prefs.gradientEnd
+        }
+        ColorRoleEditor(
+            "Pantalla ${TOKEN_SCREENS[ovScreen]} · $roleName",
+            prefs.screenOverrideArgb(TOKEN_SCREENS[ovScreen], roleName) ?: globalArgb,
+        ) { onChange(prefs.withScreenOverride(TOKEN_SCREENS[ovScreen], roleName, it)) }
+        ColorRoleEditor(
+            "Componente ${TOKEN_COMPONENTS[ovComponent]} · $roleName",
+            prefs.componentOverrideArgb(TOKEN_COMPONENTS[ovComponent], roleName)
+                ?: prefs.screenOverrideArgb(TOKEN_SCREENS[ovScreen], roleName)
+                ?: globalArgb,
+        ) { onChange(prefs.withComponentOverride(TOKEN_COMPONENTS[ovComponent], roleName, it)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                onChange(prefs.resetScreenOverrides(TOKEN_SCREENS[ovScreen]))
+            }) { Text("Restablecer pantalla") }
+            TextButton(onClick = {
+                onChange(prefs.resetComponentOverrides(TOKEN_COMPONENTS[ovComponent]))
+            }) { Text("Restablecer componente") }
         }
         TextButton(onClick = { onChange(Prefs()) }) {
             Text("Restablecer todo a valores de fábrica")

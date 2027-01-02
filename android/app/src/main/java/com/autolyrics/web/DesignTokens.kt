@@ -54,19 +54,74 @@ val LocalDesignTokens = compositionLocalOf<DesignTokens> {
     error("DesignTokens no provistos: envuelve con AutoLyricsTheme")
 }
 
-/** Tokens derivados de Prefs (nivel Global de la herencia). */
-fun designTokensFrom(prefs: Prefs): DesignTokens {
+/** Roles semánticos editables por nivel de herencia. */
+val TOKEN_ROLES = listOf(
+    "primary", "secondary", "accent", "background", "surface", "card",
+    "button", "text", "icon", "bar", "border", "gradientStart", "gradientEnd",
+)
+val TOKEN_SCREENS = listOf("Biblioteca", "Reproductor", "Letras", "Ajustes")
+val TOKEN_COMPONENTS = listOf("Tarjetas", "Botones", "Barras", "MiniPlayer", "Controles")
+
+private fun overridesMap(json: String, key: String): Map<String, Int> =
+    runCatching {
+        val o = JSONObject(json).optJSONObject(key) ?: return emptyMap()
+        TOKEN_ROLES.mapNotNull { role ->
+            if (o.has(role)) role to o.optInt(role) else null
+        }.toMap()
+    }.getOrDefault(emptyMap())
+
+private fun withOverride(json: String, key: String, role: String, argb: Int?): String =
+    runCatching {
+        val root = runCatching { JSONObject(json) }.getOrDefault(JSONObject())
+        val inner = root.optJSONObject(key) ?: JSONObject()
+        if (argb == null) inner.remove(role) else inner.put(role, argb)
+        if (inner.length() == 0) root.remove(key) else root.put(key, inner)
+        root.toString()
+    }.getOrDefault(json)
+
+fun Prefs.screenOverrideArgb(screen: String, role: String): Int? =
+    overridesMap(screenOverridesJson, screen)[role]
+fun Prefs.componentOverrideArgb(component: String, role: String): Int? =
+    overridesMap(componentOverridesJson, component)[role]
+fun Prefs.withScreenOverride(screen: String, role: String, argb: Int?): Prefs =
+    copy(screenOverridesJson = withOverride(screenOverridesJson, screen, role, argb))
+fun Prefs.withComponentOverride(component: String, role: String, argb: Int?): Prefs =
+    copy(componentOverridesJson = withOverride(componentOverridesJson, component, role, argb))
+fun Prefs.resetScreenOverrides(screen: String): Prefs = copy(
+    screenOverridesJson = runCatching {
+        JSONObject(screenOverridesJson).apply { remove(screen) }.toString()
+    }.getOrDefault("{}"),
+)
+fun Prefs.resetComponentOverrides(component: String): Prefs = copy(
+    componentOverridesJson = runCatching {
+        JSONObject(componentOverridesJson).apply { remove(component) }.toString()
+    }.getOrDefault("{}"),
+)
+
+/**
+ * Tokens derivados de Prefs con herencia Global -> Pantalla -> Componente:
+ * el override de componente gana sobre el de pantalla, y este sobre el global.
+ */
+fun designTokensFrom(
+    prefs: Prefs,
+    screen: String? = null,
+    component: String? = null,
+): DesignTokens {
+    val screenOv = screen?.let { overridesMap(prefs.screenOverridesJson, it) }.orEmpty()
+    val compOv = component?.let { overridesMap(prefs.componentOverridesJson, it) }.orEmpty()
+    fun role(name: String, global: Int): Color =
+        Color(compOv[name] ?: screenOv[name] ?: global)
     val corner = when (prefs.cornerStyle) { 0 -> 0.dp; 2 -> 28.dp; else -> 12.dp }
     val button = when (prefs.buttonShape) { 1 -> 50.dp; 2 -> 4.dp; else -> 20.dp }
     return DesignTokens(
         semantic = SemanticTokens(
-            primary = Color(prefs.themePrimary), secondary = Color(prefs.themeSecondary),
-            accent = Color(prefs.themeAccent), background = Color(prefs.themeBackground),
-            surface = Color(prefs.themeSurface), card = Color(prefs.themeCard),
-            button = Color(prefs.themeButton), text = Color(prefs.themeText),
-            icon = Color(prefs.themeIcon), bar = Color(prefs.themeBar),
-            border = Color(prefs.themeBorder),
-            gradientStart = Color(prefs.gradientStart), gradientEnd = Color(prefs.gradientEnd),
+            primary = role("primary", prefs.themePrimary), secondary = role("secondary", prefs.themeSecondary),
+            accent = role("accent", prefs.themeAccent), background = role("background", prefs.themeBackground),
+            surface = role("surface", prefs.themeSurface), card = role("card", prefs.themeCard),
+            button = role("button", prefs.themeButton), text = role("text", prefs.themeText),
+            icon = role("icon", prefs.themeIcon), bar = role("bar", prefs.themeBar),
+            border = role("border", prefs.themeBorder),
+            gradientStart = role("gradientStart", prefs.gradientStart), gradientEnd = role("gradientEnd", prefs.gradientEnd),
         ),
         component = ComponentTokens(
             cardRadius = corner, buttonRadius = button,
@@ -149,3 +204,23 @@ class SavedThemeStore(context: Context) {
 
     companion object { private const val KEY = "themes_v1" }
 }
+
+/** Exportación de un tema guardado como archivo JSON validado. */
+fun SavedTheme.toExportJson(): String = JSONObject()
+    .put("app", "Music-lyrics").put("kind", "studio-theme")
+    .put("schema", 1).put("name", name)
+    .put("profile", JSONObject(profileJson)).toString(2)
+
+/** Importación validada: app/kind/esquema y perfil Music-lyrics v<=4. */
+fun parseSavedThemeExport(raw: String): SavedTheme? = runCatching {
+    val o = JSONObject(raw.trim())
+    require(o.optString("app") == "Music-lyrics") { "Tema de otra app" }
+    require(o.optString("kind") == "studio-theme") { "No es un tema del Studio" }
+    require(o.optInt("schema", 1) in 1..1) { "Esquema de tema no soportado" }
+    val name = o.optString("name").trim()
+    require(name.isNotBlank()) { "Tema sin nombre" }
+    val profile = o.getJSONObject("profile")
+    require(profile.optString("app", "Music-lyrics") == "Music-lyrics")
+    require(profile.optInt("schema", profile.optInt("version", 1)) in 1..4)
+    SavedTheme(name, profile.toString())
+}.getOrNull()
