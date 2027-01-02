@@ -3,6 +3,7 @@ package com.autolyrics.web
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.graphics.toArgb
 
 class V4CoreTest {
     @Test fun studioThemesAreTenAndApply() {
@@ -72,14 +73,14 @@ class V4CoreTest {
         val screened = base.withScreenOverride("Biblioteca", "accent", 0xFF000002.toInt())
         val comp = screened.withComponentOverride("MiniPlayer", "accent", 0xFF000003.toInt())
         assertEquals(0xFF000001.toInt(),
-            designTokensFrom(comp).semantic.accent.value.toInt())
+            designTokensFrom(comp).semantic.accent.toArgb())
         assertEquals(0xFF000002.toInt(),
-            designTokensFrom(comp, screen = "Biblioteca").semantic.accent.value.toInt())
+            designTokensFrom(comp, screen = "Biblioteca").semantic.accent.toArgb())
         assertEquals(0xFF000003.toInt(),
-            designTokensFrom(comp, "Biblioteca", "MiniPlayer").semantic.accent.value.toInt())
+            designTokensFrom(comp, "Biblioteca", "MiniPlayer").semantic.accent.toArgb())
         val reset = comp.resetComponentOverrides("MiniPlayer")
         assertEquals(0xFF000002.toInt(),
-            designTokensFrom(reset, "Biblioteca", "MiniPlayer").semantic.accent.value.toInt())
+            designTokensFrom(reset, "Biblioteca", "MiniPlayer").semantic.accent.toArgb())
         // Overrides viajan en el perfil global sin pérdida.
         val back = Prefs().applyProfileJson(comp.toProfileJson())!!
         assertEquals(comp.screenOverridesJson, back.screenOverridesJson)
