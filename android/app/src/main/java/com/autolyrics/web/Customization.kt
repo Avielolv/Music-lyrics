@@ -673,7 +673,7 @@ private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
     this.clickable(
         interactionSource = remember {
             androidx.compose.foundation.interaction.MutableInteractionSource() },
-        indication = null, onClick = onClick))
+        indication = null, onClick = onClick)
 
 /**
  * Preview fiel a la dirección visual de referencia: biblioteca con iconos
