@@ -98,15 +98,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import kotlin.math.cos
-import kotlin.math.sin
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
@@ -357,68 +353,37 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     var showSettings by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf<List<Song>>(emptyList()) }
 
-    // ── Fase 6: volumen (ReplayGain + fundidos), sleep timer, reanudación ──
+    // ── V4 P0 servicio: crossfade, sleep timer, ReplayGain y guardado
+    // de reanudación viven en PlaybackService (sobreviven al cierre de
+    // la Activity). La UI solo envía comandos de sesión y lee el
+    // estado (minutos restantes, volumen base) de los session extras.
+    // Aquí queda solo el fundido reproducir/pausar de la propia UI.
     val prefsStore = remember { PrefsStore(context) }
     var baseVolume by remember { mutableStateOf(1f) }
     var sleepRemainingMin by remember { mutableIntStateOf(0) }
-    var sleepJob by remember { mutableStateOf<Job?>(null) }
     var fadeJob by remember { mutableStateOf<Job?>(null) }
-    var crossfadeDoneFor by remember { mutableStateOf<Long?>(null) }
-    // Fase 8: segundo reproductor para crossfade con solape real.
-    var crossfadePlayer by remember { mutableStateOf<ExoPlayer?>(null) }
-    var crossfadeJob by remember { mutableStateOf<Job?>(null) }
     var ffmpegJob by remember { mutableStateOf<Job?>(null) }
 
-    fun cancelRealCrossfade(restoreVolume: Boolean = true) {
-        crossfadeJob?.cancel(); crossfadeJob = null
-        crossfadePlayer?.run { stop(); release() }; crossfadePlayer = null
-        if (restoreVolume) controller?.volume = baseVolume
+    fun cancelRealCrossfade() {
+        // Delega en el servicio: cancela solape/fundido y restaura
+        // el volumen base (seek, siguiente/anterior, nueva cola…).
+        controller?.sendCustomCommand(
+            SessionCommand(PlaybackService.ACTION_CANCEL_CROSSFADE, Bundle.EMPTY),
+            Bundle.EMPTY,
+        )
     }
 
-    fun startRealCrossfade(next: Song, durationMs: Long) {
-        val c = controller ?: return
-        cancelRealCrossfade(restoreVolume = false)
-        // Sin DSP propio en el secundario: el motor nativo es único
-        // y compartir su estado entre dos pistas lo contaminaría.
-        // La siguiente entra limpia durante el solape y al entregar
-        // el principal ya suena con DSP/efectos como siempre.
-        val second = ExoPlayer.Builder(context)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                false, // sin pedir foco: el principal lo conserva
-            )
-            .build()
-        crossfadePlayer = second
-        second.volume = 0f
-        second.setMediaItem(MediaItem.fromUri(next.uri))
-        second.setPlaybackSpeed(prefs.playbackSpeed)
-        second.prepare()
-        second.play()
-        val startedAt = System.currentTimeMillis()
-        crossfadeJob = scope.launch {
-            // Curva de potencia constante: coseno sale, seno entra.
-            while (true) {
-                val elapsed = System.currentTimeMillis() - startedAt
-                val t = (elapsed.toFloat() / durationMs).coerceIn(0f, 1f)
-                c.volume = (baseVolume * cos(t * Math.PI / 2)).toFloat().coerceIn(0f, 1f)
-                second.volume = (baseVolume * sin(t * Math.PI / 2)).toFloat().coerceIn(0f, 1f)
-                if (t >= 1f) break
-                delay(30)
-            }
-            // Entrega: el principal salta a la siguiente ya avanzada
-            // lo que duró el solape y el secundario se apaga.
-            val advancedMs = (durationMs * prefs.playbackSpeed).toLong()
-            c.seekToNextMediaItem()
-            c.seekTo(advancedMs)
-            c.volume = baseVolume
-            second.stop(); second.release()
-            if (crossfadePlayer === second) crossfadePlayer = null
-            crossfadeJob = null
-        }
+    fun startSleepTimer(minutes: Int) {
+        // Delega en el servicio: cuenta atrás, fundido de 10 s y
+        // pausa aunque se cierre la Activity. El restante real
+        // llega por session extras; esto es solo el valor inicial.
+        sleepRemainingMin = minutes.coerceAtLeast(0)
+        controller?.sendCustomCommand(
+            SessionCommand(PlaybackService.ACTION_SLEEP_TIMER, Bundle.EMPTY),
+            Bundle().apply { putInt(PlaybackService.KEY_MINUTES, minutes) },
+        )
     }
+
     var resumeRestored by remember { mutableStateOf(false) }
 
     fun applyVolume(factor: Float) {
@@ -460,24 +425,20 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         }
     }
 
-    fun startSleepTimer(minutes: Int) {
-        sleepJob?.cancel()
-        sleepRemainingMin = minutes
-        if (minutes <= 0) return
-        sleepJob = scope.launch {
-            var remainingSec = minutes * 60
-            while (remainingSec > 0) {
-                delay(1000)
-                remainingSec--
-                sleepRemainingMin = (remainingSec + 59) / 60
-            }
-            // Apagado con fundido de 10 s
-            fadeTo(0f, 10_000) {
-                controller?.pause()
-                applyVolume(1f)
-            }
-            sleepRemainingMin = 0
+    DisposableEffect(controller) {
+        val c = controller ?: return@DisposableEffect onDispose {}
+        fun readServiceState(extras: Bundle) {
+            sleepRemainingMin = extras.getInt(PlaybackService.KEY_SLEEP_REMAINING_MIN, 0)
+            baseVolume = extras.getFloat(PlaybackService.KEY_BASE_VOLUME, 1f)
         }
+        readServiceState(c.sessionExtras)
+        val stateListener = object : MediaController.Listener {
+            override fun onSessionExtrasChanged(controller: MediaController, extras: Bundle) {
+                readServiceState(extras)
+            }
+        }
+        c.addListener(stateListener)
+        onDispose { c.removeListener(stateListener) }
     }
 
     DisposableEffect(controller) {
@@ -491,9 +452,6 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
                 val id = mediaItem?.mediaId?.toLongOrNull()
                 currentSong = queue.firstOrNull { it.id == id } ?: currentSong
                 durationMs = c.duration.coerceAtLeast(0)
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT ||
-                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
-                ) crossfadeDoneFor = null
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -523,57 +481,13 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
         onDispose { c.removeListener(listener) }
     }
 
-    LaunchedEffect(controller, isPlaying, currentSong, prefs.crossfadeSec, prefs.resumeEnabled, queue) {
-        var ticks = 0
+    // Solo posición/duración para la UI: el crossfade y el guardado
+    // de reanudación los hace PlaybackService sin Activity.
+    LaunchedEffect(controller, isPlaying, currentSong) {
         while (true) {
             controller?.let { c ->
                 positionMs = c.currentPosition.coerceAtLeast(0)
                 if (c.duration > 0) durationMs = c.duration
-                // Crossfade (Fase 8): solape real con segundo
-                // reproductor cuando la siguiente es predecible (sin
-                // aleatorio ni repetir-una y no requiere FFmpeg);
-                // si no, fundido de volumen de la Fase 6.
-                val song = currentSong
-                if (prefs.crossfadeSec > 0 && c.isPlaying && song != null &&
-                    c.duration > 0 && c.hasNextMediaItem() &&
-                    crossfadeDoneFor != song.id
-                ) {
-                    // V4 P0: tiempo real según velocidad (0.5x-2.0x).
-                    val speed = prefs.playbackSpeed.coerceIn(0.5f, 2.0f)
-                    val remaining = c.duration - c.currentPosition
-                    val windowMs = (prefs.crossfadeSec * 1000L * speed).toLong()
-                    if (remaining in 1..windowMs) {
-                        crossfadeDoneFor = song.id
-                        val idx = c.currentMediaItemIndex
-                        val nextIdx = when {
-                            idx + 1 < queue.size -> idx + 1
-                            repeatMode == Player.REPEAT_MODE_ALL && queue.isNotEmpty() -> 0
-                            else -> -1
-                        }
-                        val next = queue.getOrNull(nextIdx)
-                        val ffmpegExt = listOf(".ape", ".wv", ".tta", ".dsf", ".dff", ".shn", ".tak", ".mka")
-                        val canOverlap = next != null && !shuffle &&
-                            repeatMode != Player.REPEAT_MODE_ONE &&
-                            queue.getOrNull(idx)?.id == song.id &&
-                            ffmpegExt.none { next.path.lowercase().endsWith(it) }
-                        if (canOverlap && next != null) {
-                            startRealCrossfade(next, (remaining / speed).toLong().coerceAtLeast(500))
-                        } else {
-                            fadeTo(0f, (remaining / speed).toInt().coerceAtLeast(200)) {
-                                fadeTo(1f, prefs.crossfadeSec * 1000)
-                            }
-                        }
-                    }
-                }
-                // Guardar reanudación cada ~5 s
-                ticks++
-                if (prefs.resumeEnabled && c.isPlaying && ticks % 20 == 0 && queue.isNotEmpty()) {
-                    prefsStore.saveResume(
-                        queue.map { it.id },
-                        c.currentMediaItemIndex,
-                        c.currentPosition.coerceAtLeast(0),
-                    )
-                }
             }
             delay(if (controller?.isPlaying == true || showPlayer) 250 else 1000)
         }
@@ -582,24 +496,6 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     // Velocidad de reproducción persistente
     LaunchedEffect(controller, prefs.playbackSpeed) {
         controller?.setPlaybackSpeed(prefs.playbackSpeed)
-    }
-
-    // ReplayGain: ganancia de las etiquetas incrustadas
-    LaunchedEffect(currentSong?.id, prefs.replayGainMode) {
-        val song = currentSong
-        baseVolume = if (song == null || prefs.replayGainMode == 0) {
-            1f
-        } else {
-            val tags = withContext(Dispatchers.IO) { readEmbeddedTags(context, song) }
-            val gainDb = if (prefs.replayGainMode == 2) {
-                tags.replayGainAlbumDb ?: tags.replayGainTrackDb
-            } else {
-                tags.replayGainTrackDb ?: tags.replayGainAlbumDb
-            }
-            if (gainDb == null) 1f
-            else Math.pow(10.0, gainDb / 20.0).toFloat().coerceIn(0.05f, 1f)
-        }
-        applyVolume(1f)
     }
 
     // Reanudación: restaurar cola y posición (en pausa) al abrir
@@ -661,7 +557,6 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
     fun playQueue(list: List<Song>, startIndex: Int) {
         val c = controller ?: return
         queue = list
-        crossfadeDoneFor = null
         cancelRealCrossfade()
         ffmpegJob?.cancel()
         val start = list.getOrNull(startIndex)
@@ -758,11 +653,11 @@ private fun AppContent(prefs: Prefs, updatePrefs: (Prefs) -> Unit) {
             onPrefsChange = updatePrefs,
             onBack = { showPlayer = false },
             onPlayPause = { playPauseWithFade() },
-            onNext = { crossfadeDoneFor = null; cancelRealCrossfade(); controller?.seekToNextMediaItem() },
-            onPrevious = { crossfadeDoneFor = null; cancelRealCrossfade(); controller?.seekToPreviousMediaItem() },
+            onNext = { cancelRealCrossfade(); controller?.seekToNextMediaItem() },
+            onPrevious = { cancelRealCrossfade(); controller?.seekToPreviousMediaItem() },
             sleepRemainingMin = sleepRemainingMin,
             onSleepTimer = { startSleepTimer(it) },
-            onSeek = { cancelRealCrossfade(); crossfadeDoneFor = null; controller?.seekTo(it) },
+            onSeek = { cancelRealCrossfade(); controller?.seekTo(it) },
             onToggleShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
             onCycleRepeat = {
                 controller?.let {
